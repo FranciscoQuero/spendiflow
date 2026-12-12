@@ -1,15 +1,23 @@
 // Utility functions for formatting
 
+/** En inglés el símbolo va delante y pegado ($1,234.56); en español, detrás (1234,56 €). */
+export const isCurrencySymbolFirst = (locale: string): boolean => /^en\b/i.test(locale);
+
 export const formatCurrency = (
   amount: number,
   currency: string = '€',
   locale: string = 'es-ES'
 ): string => {
-  return new Intl.NumberFormat(locale, {
+  const nf = new Intl.NumberFormat(locale, {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount) + ' ' + currency;
+  });
+  if (isCurrencySymbolFirst(locale)) {
+    const negative = Math.round(amount * 100) < 0;
+    return (negative ? '-' : '') + currency + nf.format(Math.abs(amount));
+  }
+  return nf.format(amount) + ' ' + currency;
 };
 
 export const formatDate = (

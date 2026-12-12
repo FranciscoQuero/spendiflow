@@ -1,4 +1,4 @@
-import { parseAmount, parseNumber, roundMoney, formatAmountForInput, toLocalDateKey } from './formatters';
+import { parseAmount, parseNumber, roundMoney, formatAmountForInput, toLocalDateKey, formatCurrency } from './formatters';
 
 describe('parseAmount', () => {
   it.each([
@@ -48,5 +48,16 @@ describe('toLocalDateKey', () => {
   it('uses the local day, not UTC', () => {
     const justAfterMidnight = new Date(2026, 2, 1, 0, 30);
     expect(toLocalDateKey(justAfterMidnight.toISOString())).toBe('2026-03-01');
+  });
+});
+
+describe('formatCurrency symbol position', () => {
+  it('puts the symbol after the amount in Spanish', () => {
+    expect(formatCurrency(1234.5, '€', 'es-ES')).toMatch(/^1\.?234,50 €$/);
+  });
+  it('puts the symbol before the amount in English', () => {
+    expect(formatCurrency(1234.5, '$', 'en-US')).toBe('$1,234.50');
+    expect(formatCurrency(-7500, '$', 'en-US')).toBe('-$7,500.00');
+    expect(formatCurrency(-0.001, '$', 'en-US')).toBe('$0.00');
   });
 });

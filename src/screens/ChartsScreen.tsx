@@ -22,6 +22,7 @@ import { Theme, hexToRgba } from '../theme/colors';
 import {
   formatCurrency,
   formatPercentage,
+  isCurrencySymbolFirst,
   getMonthName,
   fromLocalDateKey,
   toLocalDateKey,
@@ -434,8 +435,8 @@ export const ChartsScreen: React.FC = () => {
                   data={barData}
                   width={CHART_WIDTH - 32}
                   height={200}
-                  yAxisLabel=""
-                  yAxisSuffix={settings.currencySymbol}
+                  yAxisLabel={isCurrencySymbolFirst(locale) ? settings.currencySymbol : ''}
+                  yAxisSuffix={isCurrencySymbolFirst(locale) ? '' : settings.currencySymbol}
                   chartConfig={{
                     backgroundColor: theme.card,
                     backgroundGradientFrom: theme.card,
@@ -473,8 +474,8 @@ export const ChartsScreen: React.FC = () => {
                   data={netWorthLineData}
                   width={CHART_WIDTH - 32}
                   height={200}
-                  yAxisLabel=""
-                  yAxisSuffix={settings.currencySymbol}
+                  yAxisLabel={isCurrencySymbolFirst(locale) ? settings.currencySymbol : ''}
+                  yAxisSuffix={isCurrencySymbolFirst(locale) ? '' : settings.currencySymbol}
                   chartConfig={{
                     backgroundColor: theme.card,
                     backgroundGradientFrom: theme.card,
