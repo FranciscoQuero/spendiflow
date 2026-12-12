@@ -24,7 +24,16 @@ import { TintedIcon } from '../components/TintedIcon';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDateLong, getDateISO, parseNumber } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDateLong,
+  parseAmount,
+  formatAmountForInput,
+  localeForLanguage,
+  startOfLocalDay,
+  toLocalNoonISO,
+} from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { groupPlannedEvents } from '../utils/plannedEvents';
 import { t } from '../locales/i18n';
 import { PlannedEvent } from '../types';
@@ -52,14 +61,15 @@ export const PlannedEventsScreen: React.FC = () => {
   const updatePlannedEvent = useStore((state) => state.updatePlannedEvent);
   const deletePlannedEvent = useStore((state) => state.deletePlannedEvent);
   const settings = useStore((state) => state.settings);
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
+  const { run: runSave, locked: saving, release: releaseSave } = useSubmitLock();
 
   const [showCompleted, setShowCompleted] = useState(false);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [date, setDate] = useState<string>(getDateISO());
+  const [date, setDate] = useState<string>(toLocalNoonISO());
   const [estimatedAmount, setEstimatedAmount] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -104,7 +114,7 @@ export const PlannedEventsScreen: React.FC = () => {
   const resetForm = () => {
     setEditingId(null);
     setName('');
-    setDate(getDateISO());
+    setDate(toLocalNoonISO());
     setEstimatedAmount('');
     setAccountId(null);
     setNote('');
@@ -113,6 +123,7 @@ export const PlannedEventsScreen: React.FC = () => {
 
   const openCreateModal = () => {
     resetForm();
+    releaseSave();
     setModalVisible(true);
   };
 
@@ -121,16 +132,22 @@ export const PlannedEventsScreen: React.FC = () => {
     setEditingId(event.id);
     setName(event.name);
     setDate(event.date);
-    setEstimatedAmount(event.estimatedAmount != null ? String(event.estimatedAmount) : '');
+    setEstimatedAmount(
+      event.estimatedAmount != null
+        ? formatAmountForInput(event.estimatedAmount, settings.language)
+        : ''
+    );
     setAccountId(event.accountId ?? null);
     setNote(event.note ?? '');
     setShowDatePicker(false);
+    releaseSave();
     setModalVisible(true);
   };
 
   const closeModal = () => {
     setModalVisible(false);
     resetForm();
+    releaseSave();
   };
 
   const handleDateChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
@@ -139,7 +156,8 @@ export const PlannedEventsScreen: React.FC = () => {
     }
     if (event.type === 'dismissed') return;
     if (selectedDate) {
-      setDate(getDateISO(selectedDate));
+      // Mediodía local: evita que el día cambie al convertir entre zonas horarias.
+      setDate(toLocalNoonISO(selectedDate));
     }
   };
 
@@ -147,17 +165,25 @@ export const PlannedEventsScreen: React.FC = () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
       Alert.alert(t('common.error'), t('plannedEvents.errors.name'));
-      return;
+      return false;
     }
 
-    const parsedAmount = parseNumber(estimatedAmount);
-    const finalAmount = estimatedAmount.trim().length > 0 && parsedAmount > 0 ? parsedAmount : undefined;
+    // Opcional: vacío = sin importe; si hay texto, debe ser un importe válido no negativo.
+    let finalAmount: number | undefined;
+    if (estimatedAmount.trim().length > 0) {
+      const parsedAmount = parseAmount(estimatedAmount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+        Alert.alert(t('common.error'), t('common.invalidAmount'));
+        return false;
+      }
+      finalAmount = parsedAmount > 0 ? parsedAmount : undefined;
+    }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
     const payload = {
       name: trimmedName,
-      date,
+      date: toLocalNoonISO(date),
       estimatedAmount: finalAmount,
       accountId: accountId ?? undefined,
       note: note.trim() || undefined,
@@ -177,7 +203,7 @@ export const PlannedEventsScreen: React.FC = () => {
     updatePlannedEvent(event.id, { done: !event.done });
   };
 
-  const handleDelete = (event: PlannedEvent) => {
+  const handleDelete = (event: PlannedEvent, onDeleted?: () => void) => {
     Alert.alert(t('common.delete'), t('plannedEvents.deleteConfirm', { name: event.name }), [
       { text: t('common.cancel'), style: 'cancel' },
       {
@@ -186,13 +212,18 @@ export const PlannedEventsScreen: React.FC = () => {
         onPress: () => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
           deletePlannedEvent(event.id);
+          onDeleted?.();
         },
       },
     ]);
   };
 
+  const editingEvent = editingId ? plannedEvents.find((e) => e.id === editingId) : undefined;
+  const todayStart = startOfLocalDay().getTime();
+
   const renderItem = ({ item }: { item: PlannedEvent }) => {
-    const overdueRow = !item.done && new Date(item.date).getTime() < Date.now();
+    // Vencido solo si su día (local) es anterior a hoy: un evento de hoy no está vencido.
+    const overdueRow = !item.done && startOfLocalDay(item.date).getTime() < todayStart;
     const relatedAccountName = accountName(item.accountId);
 
     return (
@@ -205,11 +236,19 @@ export const PlannedEventsScreen: React.FC = () => {
         ]}
         onPress={() => openEditModal(item)}
         onLongPress={() => handleDelete(item)}
+        accessibilityRole="button"
+        accessibilityLabel={item.name}
+        accessibilityHint={t('common.edit')}
       >
         <Pressable
-          hitSlop={8}
+          hitSlop={10}
           style={styles.checkbox}
           onPress={() => handleToggleDone(item)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: !!item.done }}
+          accessibilityLabel={
+            item.done ? t('plannedEvents.markNotDone') : t('plannedEvents.markDone')
+          }
         >
           <Ionicons
             name={item.done ? 'checkmark-circle' : 'ellipse-outline'}
@@ -254,6 +293,8 @@ export const PlannedEventsScreen: React.FC = () => {
             Haptics.selectionAsync();
             setShowCompleted((prev) => !prev);
           }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showCompleted }}
         >
           <Text style={styles.sectionTitle}>{section.title}</Text>
           <Ionicons
@@ -283,7 +324,7 @@ export const PlannedEventsScreen: React.FC = () => {
       <TintedIcon name="calendar-outline" color={theme.textSecondary} size={96} iconSize={44} />
       <Text style={styles.emptyTitle}>{t('plannedEvents.emptyTitle')}</Text>
       <Text style={styles.emptyDescription}>{t('plannedEvents.emptyDescription')}</Text>
-      <Pressable style={styles.emptyButton} onPress={openCreateModal}>
+      <Pressable style={styles.emptyButton} onPress={openCreateModal} accessibilityRole="button">
         <Text style={styles.emptyButtonText}>{t('plannedEvents.createButton')}</Text>
       </Pressable>
     </View>
@@ -292,7 +333,13 @@ export const PlannedEventsScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('plannedEvents.title')}</Text>
@@ -312,7 +359,12 @@ export const PlannedEventsScreen: React.FC = () => {
       />
 
       {plannedEvents.length > 0 && (
-        <Pressable style={styles.fab} onPress={openCreateModal}>
+        <Pressable
+          style={styles.fab}
+          onPress={openCreateModal}
+          accessibilityRole="button"
+          accessibilityLabel={t('plannedEvents.createButton')}
+        >
           <Ionicons name="add" size={28} color="white" />
         </Pressable>
       )}
@@ -327,14 +379,22 @@ export const PlannedEventsScreen: React.FC = () => {
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView style={styles.modalKeyboard}>
             <View style={styles.modalHeader}>
-              <Pressable onPress={closeModal}>
+              <Pressable onPress={closeModal} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>
                 {editingId ? t('plannedEvents.editTitle') : t('plannedEvents.addTitle')}
               </Text>
-              <Pressable onPress={handleSave}>
-                <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Pressable
+                onPress={() => runSave(handleSave)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                hitSlop={12}
+              >
+                <Text style={[styles.saveText, saving && styles.disabledText]}>
+                  {t('common.save')}
+                </Text>
               </Pressable>
             </View>
 
@@ -361,6 +421,8 @@ export const PlannedEventsScreen: React.FC = () => {
                 <Text style={styles.label}>{t('plannedEvents.date')}</Text>
                 <Pressable
                   style={styles.dateInput}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('plannedEvents.date')}: ${formatDateLong(date, locale)}`}
                   onPress={() => {
                     Haptics.selectionAsync();
                     setShowDatePicker((prev) => !prev);
@@ -381,6 +443,7 @@ export const PlannedEventsScreen: React.FC = () => {
                       <Pressable
                         style={styles.doneButton}
                         onPress={() => setShowDatePicker(false)}
+                        accessibilityRole="button"
                       >
                         <Text style={styles.doneButtonText}>{t('recurring.done')}</Text>
                       </Pressable>
@@ -396,7 +459,7 @@ export const PlannedEventsScreen: React.FC = () => {
                   style={styles.textInput}
                   value={estimatedAmount}
                   onChangeText={setEstimatedAmount}
-                  placeholder="0,00"
+                  placeholder={settings.language === 'en' ? '0.00' : '0,00'}
                   placeholderTextColor={theme.textSecondary}
                   keyboardType="decimal-pad"
                 />
@@ -433,6 +496,17 @@ export const PlannedEventsScreen: React.FC = () => {
                   placeholderTextColor={theme.textSecondary}
                 />
               </View>
+
+              {editingEvent && (
+                <Pressable
+                  style={styles.deleteButton}
+                  onPress={() => handleDelete(editingEvent, closeModal)}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="trash-outline" size={18} color={theme.expense} />
+                  <Text style={styles.deleteButtonText}>{t('common.delete')}</Text>
+                </Pressable>
+              )}
             </ScrollView>
           </FormScrollView>
         </SafeAreaView>
@@ -635,6 +709,22 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   modalScrollContent: {
     padding: 20,
     paddingBottom: 40,
+  },
+  disabledText: {
+    opacity: 0.5,
+  },
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 8,
+    minHeight: 44,
+  },
+  deleteButtonText: {
+    color: theme.expense,
+    fontSize: 16,
+    fontWeight: '600',
   },
   inputContainer: {
     marginBottom: 24,

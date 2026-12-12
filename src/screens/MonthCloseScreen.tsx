@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, TextInput } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,7 +9,9 @@ import { FormScrollView } from '../components/FormScrollView';
 import { Badge } from '../components/Badge';
 import { useStore } from '../store/useStore';
 import { useTransactions } from '../hooks/useTransactions';
-import { getAccountBalance, getNetWorth } from '../hooks/useAccounts';
+import { getAccountBalance, getInvestmentValue, getNetWorth } from '../hooks/useAccounts';
+import { hasInvestmentValue } from '../utils/investments';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import {
   computePreviousNetWorth,
   getAccountBalanceDiffs,
@@ -21,27 +23,42 @@ import { Theme } from '../theme/colors';
 import {
   formatCurrency,
   formatDate,
-  parseNumber,
+  parseAmount,
   getDateISO,
   getMonthName,
   getCurrentMonth,
   getCurrentYear,
+  roundMoney,
+  formatAmountForInput,
+  localeForLanguage,
 } from '../utils/formatters';
 import { investmentTypeI18nKey } from '../utils/investmentTypes';
 import { t } from '../locales/i18n';
 import { Debt } from '../types';
 
-/** Solo permite dígitos, coma y punto, con un máximo de 2 decimales (mismo criterio que AmountInput). */
-const sanitizeAmountInput = (text: string): string => {
-  const cleaned = text.replace(/[^0-9.,]/g, '');
-  const normalized = cleaned.replace(',', '.');
+/**
+ * Solo permite dígitos, coma y punto (y un "-" inicial si `allowNegative`),
+ * con un máximo de 2 decimales (mismo criterio que AmountInput).
+ */
+const sanitizeAmountInput = (text: string, previous: string, allowNegative: boolean): string => {
+  const negative = allowNegative && text.trim().startsWith('-');
+  const digits = text.replace(/[^0-9.,]/g, '');
+  const normalized = digits.replace(',', '.');
   const parts = normalized.split('.');
-  if (parts.length > 2) return text.slice(0, -1);
-  if (parts[1] && parts[1].length > 2) return text.slice(0, -1);
-  return cleaned;
+  if (parts.length > 2) return previous;
+  if (parts[1] && parts[1].length > 2) return previous;
+  return negative ? `-${digits}` : digits;
 };
 
-const formatInputValue = (n: number): string => n.toFixed(2);
+/**
+ * Interpreta un campo del cierre: `null` si está vacío (no se toca esa
+ * cuenta/inversión), `NaN` si no es un importe válido.
+ */
+const parseCloseInput = (text: string | undefined): number | null => {
+  const trimmed = (text ?? '').trim();
+  if (!trimmed || trimmed === '-') return null;
+  return parseAmount(trimmed);
+};
 
 export const MonthCloseScreen: React.FC = () => {
   const theme = useTheme();
@@ -57,7 +74,11 @@ export const MonthCloseScreen: React.FC = () => {
   const addInvestmentValueEntry = useStore((state) => state.addInvestmentValueEntry);
   const addTransaction = useStore((state) => state.addTransaction);
   const settings = useStore((state) => state.settings);
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
+  const amountPlaceholder = settings.language === 'en' ? '0.00' : '0,00';
+  const { run, locked } = useSubmitLock();
+  // Evita crear dos ajustes iguales con una doble pulsación antes del re-render.
+  const createdAdjustmentsRef = useRef<Set<string>>(new Set());
 
   const { getPeriodSummary } = useTransactions();
 
@@ -69,16 +90,32 @@ export const MonthCloseScreen: React.FC = () => {
   const [phase, setPhase] = useState<'entry' | 'summary'>('entry');
 
   const [accountInputs, setAccountInputs] = useState<Record<string, string>>(() =>
-    Object.fromEntries(activeAccounts.map((a) => [a.id, formatInputValue(getAccountBalance(a))]))
+    Object.fromEntries(
+      activeAccounts.map((a) => [
+        a.id,
+        formatAmountForInput(getAccountBalance(a), settings.language),
+      ])
+    )
   );
+  // Inversiones sin valor registrado empiezan vacías: si se dejan así no se tocan.
   const [investmentInputs, setInvestmentInputs] = useState<Record<string, string>>(() =>
-    Object.fromEntries(investments.map((i) => [i.id, formatInputValue(i.currentValue ?? 0)]))
+    Object.fromEntries(
+      investments.map((i) => [
+        i.id,
+        hasInvestmentValue(i) ? formatAmountForInput(getInvestmentValue(i), settings.language) : '',
+      ])
+    )
   );
   const [initialAccountBalances] = useState<Record<string, number>>(() =>
-    Object.fromEntries(activeAccounts.map((a) => [a.id, getAccountBalance(a)]))
+    Object.fromEntries(activeAccounts.map((a) => [a.id, roundMoney(getAccountBalance(a))]))
   );
-  const [initialInvestmentValues] = useState<Record<string, number>>(() =>
-    Object.fromEntries(investments.map((i) => [i.id, i.currentValue ?? 0]))
+  const [initialInvestmentValues] = useState<Record<string, number | undefined>>(() =>
+    Object.fromEntries(
+      investments.map((i) => [
+        i.id,
+        hasInvestmentValue(i) ? roundMoney(getInvestmentValue(i)) : undefined,
+      ])
+    )
   );
 
   const monthName = getMonthName(getCurrentMonth(), locale, 'long').toLowerCase();
@@ -91,11 +128,29 @@ export const MonthCloseScreen: React.FC = () => {
     Math.max(debt.totalAmount - debt.payments.reduce((sum, p) => sum + p.amount, 0), 0);
 
   const handleAccountInputChange = (accountId: string, text: string) => {
-    setAccountInputs((prev) => ({ ...prev, [accountId]: sanitizeAmountInput(text) }));
+    setAccountInputs((prev) => ({
+      ...prev,
+      [accountId]: sanitizeAmountInput(text, prev[accountId] ?? '', true),
+    }));
+  };
+
+  /** El teclado decimal de iOS no tiene "-": botón ± para saldos en descubierto. */
+  const toggleAccountSign = (accountId: string) => {
+    Haptics.selectionAsync();
+    setAccountInputs((prev) => {
+      const current = prev[accountId] ?? '';
+      return {
+        ...prev,
+        [accountId]: current.startsWith('-') ? current.slice(1) : `-${current}`,
+      };
+    });
   };
 
   const handleInvestmentInputChange = (investmentId: string, text: string) => {
-    setInvestmentInputs((prev) => ({ ...prev, [investmentId]: sanitizeAmountInput(text) }));
+    setInvestmentInputs((prev) => ({
+      ...prev,
+      [investmentId]: sanitizeAmountInput(text, prev[investmentId] ?? '', false),
+    }));
   };
 
   /**
@@ -106,8 +161,11 @@ export const MonthCloseScreen: React.FC = () => {
    * recalcula automáticamente y desaparece.
    */
   const handleCreateAdjustment = (accountId: string, discrepancy: number) => {
-    const amount = Math.abs(discrepancy);
+    const amount = roundMoney(Math.abs(discrepancy));
     if (amount === 0) return;
+    const key = `${accountId}:${roundMoney(discrepancy)}`;
+    if (createdAdjustmentsRef.current.has(key)) return;
+    createdAdjustmentsRef.current.add(key);
 
     const today = getDateISO();
     const todayDate = new Date(today);
@@ -118,6 +176,7 @@ export const MonthCloseScreen: React.FC = () => {
       concept: t('monthClose.reconciliationAdjustmentConcept'),
       accountId,
       scope: 'personal',
+      isAdjustment: true,
       date: today,
       month: todayDate.getMonth() + 1,
       year: todayDate.getFullYear(),
@@ -131,10 +190,24 @@ export const MonthCloseScreen: React.FC = () => {
     const month = getCurrentMonth();
     const year = getCurrentYear();
 
+    // Validar todo antes de guardar nada: un campo con basura aborta el cierre.
+    const hasInvalid =
+      activeAccounts.some((a) => Number.isNaN(parseCloseInput(accountInputs[a.id]))) ||
+      investments.some((i) => {
+        const parsed = parseCloseInput(investmentInputs[i.id]);
+        return parsed !== null && (Number.isNaN(parsed) || parsed < 0);
+      });
+    if (hasInvalid) {
+      Alert.alert(t('common.error'), t('common.invalidAmount'));
+      return false;
+    }
+
     activeAccounts.forEach((account) => {
-      const parsed = parseNumber(accountInputs[account.id] ?? '');
+      const parsed = parseCloseInput(accountInputs[account.id]);
+      // Campo vacío: no se toca la cuenta (no se declara un saldo de 0).
+      if (parsed === null) return;
       const original = initialAccountBalances[account.id] ?? 0;
-      const changed = parsed !== original;
+      const changed = roundMoney(parsed) !== original;
       const declaredThisMonth = hasBalanceEntryInMonth(account, month, year);
       if (changed || !declaredThisMonth) {
         addBalanceEntry(account.id, { amount: parsed, date: today });
@@ -142,9 +215,10 @@ export const MonthCloseScreen: React.FC = () => {
     });
 
     investments.forEach((investment) => {
-      const parsed = parseNumber(investmentInputs[investment.id] ?? '');
-      const original = initialInvestmentValues[investment.id] ?? 0;
-      if (parsed !== original) {
+      const parsed = parseCloseInput(investmentInputs[investment.id]);
+      if (parsed === null) return;
+      const original = initialInvestmentValues[investment.id];
+      if (original === undefined || roundMoney(parsed) !== original) {
         addInvestmentValueEntry(investment.id, { value: parsed, date: today });
       }
     });
@@ -179,16 +253,18 @@ export const MonthCloseScreen: React.FC = () => {
 
   const renderAccountRow = (account: (typeof activeAccounts)[number]) => {
     const inputValue = accountInputs[account.id] ?? '';
-    const parsedInput = parseNumber(inputValue);
+    const parsedInput = parseCloseInput(inputValue);
     const original = initialAccountBalances[account.id] ?? 0;
-    const isModified = parsedInput !== original;
+    const validInput = parsedInput !== null && Number.isFinite(parsedInput);
+    const isModified = validInput && roundMoney(parsedInput) !== original;
+    const isNegative = inputValue.startsWith('-');
     const lastEntry = [...account.balanceHistory].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
     )[0];
 
     const implied = computeImpliedBalance(account, transactions, lastEntry?.date, getDateISO());
-    const discrepancy = computeDiscrepancy(parsedInput, implied);
-    const showDiscrepancy = discrepancy !== null && Math.abs(discrepancy) >= 0.01;
+    const discrepancy = validInput ? computeDiscrepancy(parsedInput, implied) : null;
+    const showDiscrepancy = discrepancy !== null && Math.abs(roundMoney(discrepancy)) >= 0.01;
 
     return (
       <Card key={account.id} style={styles.rowCard}>
@@ -214,14 +290,25 @@ export const MonthCloseScreen: React.FC = () => {
         <View style={styles.inputRow}>
           <Text style={styles.inputLabel}>{t('monthClose.newBalanceLabel')}</Text>
           <View style={styles.inlineInputWrapper}>
+            <Pressable
+              onPress={() => toggleAccountSign(account.id)}
+              style={[styles.signButton, isNegative && styles.signButtonActive]}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.toggleSign')}
+              accessibilityState={{ selected: isNegative }}
+              hitSlop={10}
+            >
+              <Text style={[styles.signText, isNegative && styles.signTextActive]}>±</Text>
+            </Pressable>
             <Text style={styles.inlineCurrency}>{settings.currencySymbol}</Text>
             <TextInput
               style={styles.inlineInput}
               keyboardType="decimal-pad"
               value={inputValue}
               onChangeText={(text) => handleAccountInputChange(account.id, text)}
-              placeholder="0,00"
+              placeholder={amountPlaceholder}
               placeholderTextColor={theme.textSecondary}
+              accessibilityLabel={`${t('monthClose.newBalanceLabel')} ${account.name}`}
             />
           </View>
         </View>
@@ -232,7 +319,11 @@ export const MonthCloseScreen: React.FC = () => {
                 amount: formatCurrency(Math.abs(discrepancy), settings.currencySymbol, locale),
               })}
             </Text>
-            <Pressable onPress={() => handleCreateAdjustment(account.id, discrepancy)}>
+            <Pressable
+              onPress={() => handleCreateAdjustment(account.id, discrepancy)}
+              accessibilityRole="button"
+              hitSlop={12}
+            >
               <Text style={styles.reconciliationLink}>{t('monthClose.createAdjustment')}</Text>
             </Pressable>
           </View>
@@ -243,9 +334,12 @@ export const MonthCloseScreen: React.FC = () => {
 
   const renderInvestmentRow = (investment: (typeof investments)[number]) => {
     const inputValue = investmentInputs[investment.id] ?? '';
-    const parsedInput = parseNumber(inputValue);
-    const original = initialInvestmentValues[investment.id] ?? 0;
-    const isModified = parsedInput !== original;
+    const parsedInput = parseCloseInput(inputValue);
+    const original = initialInvestmentValues[investment.id];
+    const isModified =
+      parsedInput !== null &&
+      Number.isFinite(parsedInput) &&
+      (original === undefined || roundMoney(parsedInput) !== original);
 
     return (
       <Card key={investment.id} style={styles.rowCard}>
@@ -283,7 +377,8 @@ export const MonthCloseScreen: React.FC = () => {
               keyboardType="decimal-pad"
               value={inputValue}
               onChangeText={(text) => handleInvestmentInputChange(investment.id, text)}
-              placeholder="0,00"
+              placeholder={amountPlaceholder}
+              accessibilityLabel={`${t('monthClose.newValueLabel')} ${investment.name}`}
               placeholderTextColor={theme.textSecondary}
             />
           </View>
@@ -321,7 +416,13 @@ export const MonthCloseScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
@@ -373,7 +474,13 @@ export const MonthCloseScreen: React.FC = () => {
           </ScrollView>
 
           <View style={styles.footer}>
-            <Pressable style={styles.saveButton} onPress={handleSave}>
+            <Pressable
+              style={[styles.saveButton, locked && styles.disabledButton]}
+              onPress={() => run(handleSave)}
+              disabled={locked}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: locked }}
+            >
               <Text style={styles.saveButtonText}>{t('monthClose.saveButton')}</Text>
             </Pressable>
           </View>
@@ -499,7 +606,11 @@ export const MonthCloseScreen: React.FC = () => {
           </ScrollView>
 
           <View style={styles.footer}>
-            <Pressable style={styles.saveButton} onPress={() => navigation.goBack()}>
+            <Pressable
+              style={styles.saveButton}
+              onPress={() => navigation.goBack()}
+              accessibilityRole="button"
+            >
               <Text style={styles.saveButtonText}>{t('monthClose.doneButton')}</Text>
             </Pressable>
           </View>
@@ -609,6 +720,31 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     fontSize: 15,
     color: theme.textSecondary,
     marginRight: 4,
+  },
+  signButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: theme.border,
+    marginRight: 8,
+  },
+  signButtonActive: {
+    backgroundColor: theme.expense,
+    borderColor: theme.expense,
+  },
+  signText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: theme.textSecondary,
+  },
+  signTextActive: {
+    color: 'white',
+  },
+  disabledButton: {
+    opacity: 0.5,
   },
   inlineInput: {
     fontSize: 16,

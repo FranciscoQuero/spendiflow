@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Localization from 'expo-localization';
 import { v4 as uuidv4 } from 'uuid';
 import {
   Transaction,
@@ -26,6 +27,49 @@ import {
 } from '../types';
 import { colors } from '../theme/colors';
 import { advanceDate } from '../utils/recurrence';
+import { roundMoney } from '../utils/formatters';
+
+/** Idioma inicial: el del dispositivo si es español, si no inglés. */
+const getDeviceLanguage = (): 'es' | 'en' => {
+  try {
+    return Localization.getLocales()[0]?.languageCode === 'es' ? 'es' : 'en';
+  } catch {
+    return 'es';
+  }
+};
+
+/** Día del mes local de una fecha ISO (para `RecurringRule.anchorDay`). */
+const localDayOfMonth = (iso: string): number | undefined => {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? undefined : d.getDate();
+};
+
+export const STORAGE_KEY = 'spendiflow-storage';
+const STORAGE_RESCUE_KEY = 'spendiflow-storage-rescue';
+
+/**
+ * Si la hidratación falla (JSON corrupto, error de lectura o de migración),
+ * se bloquean las escrituras para no sobrescribir los datos del usuario con
+ * el estado vacío por defecto. La app muestra entonces una pantalla de error.
+ */
+let persistWritesBlocked = false;
+export const isPersistBlocked = () => persistWritesBlocked;
+const hydrationErrorListeners = new Set<() => void>();
+/** Avisa cuando la carga de los datos guardados falla (ver `onRehydrateStorage`). */
+export const onHydrationError = (cb: () => void) => {
+  hydrationErrorListeners.add(cb);
+  return () => {
+    hydrationErrorListeners.delete(cb);
+  };
+};
+
+const guardedStorage = {
+  getItem: (name: string) => AsyncStorage.getItem(name),
+  setItem: (name: string, value: string) =>
+    persistWritesBlocked ? Promise.resolve() : AsyncStorage.setItem(name, value),
+  removeItem: (name: string) =>
+    persistWritesBlocked ? Promise.resolve() : AsyncStorage.removeItem(name),
+};
 
 // Default expense categories (matching Excel)
 const defaultExpenseCategories: Category[] = [
@@ -242,7 +286,7 @@ interface StoreState {
 }
 
 const initialSettings: AppSettings = {
-  language: 'es',
+  language: getDeviceLanguage(),
   currency: 'EUR',
   currencySymbol: '€',
   theme: 'system',
@@ -423,6 +467,7 @@ export const useStore = create<StoreState>()(
             ...state.transactions,
             {
               ...transaction,
+              amount: roundMoney(transaction.amount),
               id,
               createdAt: new Date().toISOString(),
             },
@@ -434,7 +479,15 @@ export const useStore = create<StoreState>()(
       updateTransaction: (id, updates) =>
         set((state) => ({
           transactions: state.transactions.map((t) =>
-            t.id === id ? { ...t, ...updates } : t
+            t.id === id
+              ? {
+                  ...t,
+                  ...updates,
+                  ...(typeof updates.amount === 'number'
+                    ? { amount: roundMoney(updates.amount) }
+                    : {}),
+                }
+              : t
           ),
         })),
 
@@ -483,6 +536,17 @@ export const useStore = create<StoreState>()(
               ? { ...t, categoryId: undefined, subcategoryId: undefined }
               : t
           ),
+          // Sin estos, los presupuestos y las reglas recurrentes quedarían
+          // apuntando a una categoría que ya no existe.
+          categoryBudgets: state.categoryBudgets.filter((b) => b.categoryId !== id),
+          recurringRules: state.recurringRules.map((r) =>
+            r.template.categoryId === id
+              ? {
+                  ...r,
+                  template: { ...r.template, categoryId: undefined, subcategoryId: undefined },
+                }
+              : r
+          ),
         })),
 
       addSubcategory: (categoryId, name, nameEn) =>
@@ -526,6 +590,17 @@ export const useStore = create<StoreState>()(
                 }
               : c
           ),
+          transactions: state.transactions.map((t) =>
+            t.subcategoryId === subcategoryId ? { ...t, subcategoryId: undefined } : t
+          ),
+          categoryBudgets: state.categoryBudgets.filter(
+            (b) => b.subcategoryId !== subcategoryId
+          ),
+          recurringRules: state.recurringRules.map((r) =>
+            r.template.subcategoryId === subcategoryId
+              ? { ...r, template: { ...r.template, subcategoryId: undefined } }
+              : r
+          ),
         })),
 
       // Bank Account Actions
@@ -555,6 +630,30 @@ export const useStore = create<StoreState>()(
       deleteBankAccount: (id) =>
         set((state) => ({
           bankAccounts: state.bankAccounts.filter((a) => a.id !== id),
+          // Las huchas viven dentro de la cuenta: sin ella serían inaccesibles.
+          provisions: state.provisions.filter((p) => p.accountId !== id),
+          // Una transferencia recurrente sin una de sus cuentas ya no tiene
+          // sentido; en gastos/ingresos solo se quita la cuenta.
+          recurringRules: state.recurringRules
+            .filter(
+              (r) =>
+                !(
+                  r.template.type === 'transfer' &&
+                  (r.template.accountId === id || r.template.toAccountId === id)
+                )
+            )
+            .map((r) =>
+              r.template.accountId === id
+                ? { ...r, template: { ...r.template, accountId: undefined } }
+                : r
+            ),
+          plannedEvents: state.plannedEvents.map((e) =>
+            e.accountId === id ? { ...e, accountId: undefined } : e
+          ),
+          settings:
+            state.settings.defaultAccountId === id
+              ? { ...state.settings, defaultAccountId: undefined }
+              : state.settings,
         })),
 
       addBalanceEntry: (accountId, entry) =>
@@ -565,7 +664,7 @@ export const useStore = create<StoreState>()(
                   ...a,
                   balanceHistory: [
                     ...a.balanceHistory,
-                    { ...entry, id: uuidv4() },
+                    { ...entry, amount: roundMoney(entry.amount), id: uuidv4() },
                   ],
                 }
               : a
@@ -610,7 +709,7 @@ export const useStore = create<StoreState>()(
                   ...i,
                   contributions: [
                     ...i.contributions,
-                    { ...contribution, id: uuidv4() },
+                    { ...contribution, amount: roundMoney(contribution.amount), id: uuidv4() },
                   ],
                 }
               : i
@@ -622,7 +721,11 @@ export const useStore = create<StoreState>()(
           investments: state.investments.map((i) => {
             if (i.id !== investmentId) return i;
 
-            const newEntry: InvestmentValueEntry = { ...entry, id: uuidv4() };
+            const newEntry: InvestmentValueEntry = {
+              ...entry,
+              value: roundMoney(entry.value),
+              id: uuidv4(),
+            };
             const newEntryDay = new Date(newEntry.date).toDateString();
             // Si ya hay una entrada del mismo día, la sustituye en vez de
             // duplicarla (evita histórico ruidoso en cierres repetidos).
@@ -693,7 +796,10 @@ export const useStore = create<StoreState>()(
             d.id === debtId
               ? {
                   ...d,
-                  payments: [...d.payments, { ...payment, id: uuidv4() }],
+                  payments: [
+                    ...d.payments,
+                    { ...payment, amount: roundMoney(payment.amount), id: uuidv4() },
+                  ],
                 }
               : d
           ),
@@ -732,7 +838,13 @@ export const useStore = create<StoreState>()(
         set((state) => ({
           provisions: state.provisions.map((p) =>
             p.id === provisionId
-              ? { ...p, entries: [...p.entries, { ...entry, id: uuidv4() }] }
+              ? {
+                  ...p,
+                  entries: [
+                    ...p.entries,
+                    { ...entry, amount: roundMoney(entry.amount), id: uuidv4() },
+                  ],
+                }
               : p
           ),
         })),
@@ -745,6 +857,8 @@ export const useStore = create<StoreState>()(
             ...state.recurringRules,
             {
               ...rule,
+              template: { ...rule.template, amount: roundMoney(rule.template.amount) },
+              anchorDay: rule.anchorDay ?? localDayOfMonth(rule.nextDueDate),
               id,
               createdAt: new Date().toISOString(),
             },
@@ -755,9 +869,15 @@ export const useStore = create<StoreState>()(
 
       updateRecurringRule: (id, updates) =>
         set((state) => ({
-          recurringRules: state.recurringRules.map((r) =>
-            r.id === id ? { ...r, ...updates } : r
-          ),
+          recurringRules: state.recurringRules.map((r) => {
+            if (r.id !== id) return r;
+            const next = { ...r, ...updates };
+            // Si el usuario cambia la próxima fecha, esa pasa a ser el día ancla.
+            if (updates.nextDueDate && updates.anchorDay === undefined) {
+              next.anchorDay = localDayOfMonth(updates.nextDueDate);
+            }
+            return next;
+          }),
         })),
 
       deleteRecurringRule: (id) =>
@@ -779,7 +899,7 @@ export const useStore = create<StoreState>()(
           year: txDateObj.getFullYear(),
         });
 
-        const nextDueDate = advanceDate(rule.nextDueDate, rule.frequency);
+        const nextDueDate = advanceDate(rule.nextDueDate, rule.frequency, rule.anchorDay);
         set((state) => ({
           recurringRules: state.recurringRules.map((r) =>
             r.id === ruleId ? { ...r, nextDueDate } : r
@@ -791,7 +911,7 @@ export const useStore = create<StoreState>()(
         set((state) => ({
           recurringRules: state.recurringRules.map((r) =>
             r.id === ruleId
-              ? { ...r, nextDueDate: advanceDate(r.nextDueDate, r.frequency) }
+              ? { ...r, nextDueDate: advanceDate(r.nextDueDate, r.frequency, r.anchorDay) }
               : r
           ),
         })),
@@ -880,18 +1000,29 @@ export const useStore = create<StoreState>()(
           recurringRules: [],
           plannedEvents: [],
           categoryBudgets: [],
-          settings: initialSettings,
+          settings: { ...initialSettings, language: getDeviceLanguage() },
         }),
     }),
     {
-      name: 'spendiflow-storage',
-      storage: createJSONStorage(() => AsyncStorage),
+      name: STORAGE_KEY,
+      storage: createJSONStorage(() => guardedStorage),
       version: STORE_VERSION,
       migrate: (persistedState, version) => {
         if (version >= STORE_VERSION) {
           return persistedState as StoreState;
         }
         return migrate(persistedState);
+      },
+      onRehydrateStorage: () => (_state, error) => {
+        if (!error) return;
+        // No sobrescribir los datos guardados con el estado vacío por defecto:
+        // se bloquean las escrituras y se guarda una copia del texto crudo.
+        persistWritesBlocked = true;
+        hydrationErrorListeners.forEach((cb) => cb());
+        console.error('Spendiflow: failed to load saved data', error);
+        AsyncStorage.getItem(STORAGE_KEY)
+          .then((raw) => (raw ? AsyncStorage.setItem(STORAGE_RESCUE_KEY, raw) : undefined))
+          .catch(() => undefined);
       },
     }
   )

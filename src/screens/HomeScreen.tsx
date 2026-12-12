@@ -175,7 +175,7 @@ export const HomeScreen: React.FC = () => {
                 summary.netBalance >= 0 ? styles.incomeValue : styles.expenseValue,
               ]}
             >
-              {summary.netBalance >= 0 ? '+' : ''}
+              {summary.netBalance > 0 ? '+' : ''}
               {formatCurrency(summary.netBalance, settings.currencySymbol, locale)}
             </Text>
           </View>
@@ -183,6 +183,7 @@ export const HomeScreen: React.FC = () => {
           {hasBudget && (
             <Pressable
               style={styles.budgetContainer}
+              accessibilityRole="button"
               onPress={() => navigation.navigate('Budgets')}
             >
               <Text style={styles.budgetLabel}>
@@ -230,6 +231,7 @@ export const HomeScreen: React.FC = () => {
           {!hasBudget && hasCategoryBudgets && (
             <Pressable
               style={styles.budgetContainer}
+              accessibilityRole="button"
               onPress={() => navigation.navigate('Budgets')}
             >
               <View style={styles.budgetCompactRow}>
@@ -263,7 +265,7 @@ export const HomeScreen: React.FC = () => {
               accounts: formatCurrency(accountsTotal, settings.currencySymbol, locale),
               investments: formatCurrency(investmentsTotal, settings.currencySymbol, locale),
               debts:
-                (debtsNet >= 0 ? '+' : '') +
+                (debtsNet > 0 ? '+' : '') +
                 formatCurrency(debtsNet, settings.currencySymbol, locale),
             })}
           </Text>
@@ -274,12 +276,15 @@ export const HomeScreen: React.FC = () => {
           <Card style={styles.pendingCard}>
             <View style={styles.pendingHeader}>
               <Text style={styles.summaryTitle}>{t('home.pendingRecurrences')}</Text>
-              <Text
-                style={styles.seeAll}
+              <Pressable
                 onPress={() => navigation.navigate('RecurringList')}
+                hitSlop={8}
+                style={styles.seeAllButton}
+                accessibilityRole="button"
+                accessibilityLabel={t('home.seeAll')}
               >
-                {t('home.seeAll')}
-              </Text>
+                <Text style={styles.seeAll}>{t('home.seeAll')}</Text>
+              </Pressable>
             </View>
 
             {visibleDueRecurrences.map((rule: RecurringRule, index) => {
@@ -312,6 +317,7 @@ export const HomeScreen: React.FC = () => {
             {extraDueCount > 0 && (
               <Pressable
                 style={styles.moreRow}
+                accessibilityRole="button"
                 onPress={() => navigation.navigate('RecurringList')}
               >
                 <Text style={styles.moreText}>
@@ -327,12 +333,15 @@ export const HomeScreen: React.FC = () => {
           <Card style={styles.upcomingCard}>
             <View style={styles.pendingHeader}>
               <Text style={styles.summaryTitle}>{t('home.upcomingEvents')}</Text>
-              <Text
-                style={styles.seeAll}
+              <Pressable
                 onPress={() => navigation.navigate('PlannedEvents')}
+                hitSlop={8}
+                style={styles.seeAllButton}
+                accessibilityRole="button"
+                accessibilityLabel={t('home.seeAll')}
               >
-                {t('home.seeAll')}
-              </Text>
+                <Text style={styles.seeAll}>{t('home.seeAll')}</Text>
+              </Pressable>
             </View>
 
             {visiblePlannedEvents.map((event, index) => {
@@ -369,6 +378,7 @@ export const HomeScreen: React.FC = () => {
             {extraPlannedEventsCount > 0 && (
               <Pressable
                 style={styles.moreRow}
+                accessibilityRole="button"
                 onPress={() => navigation.navigate('PlannedEvents')}
               >
                 <Text style={styles.moreText}>
@@ -414,12 +424,15 @@ export const HomeScreen: React.FC = () => {
         {/* Recent Transactions */}
         <View style={styles.recentHeader}>
           <Text style={styles.sectionTitle}>{t('home.recentTransactions')}</Text>
-          <Text
-            style={styles.seeAll}
+          <Pressable
             onPress={() => navigation.navigate('MainTabs', { screen: 'Transactions' })}
+            hitSlop={8}
+            style={styles.seeAllButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('home.seeAll')}
           >
-            {t('home.seeAll')}
-          </Text>
+            <Text style={styles.seeAll}>{t('home.seeAll')}</Text>
+          </Pressable>
         </View>
 
         <Card>
@@ -548,6 +561,8 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   moreRow: {
     paddingTop: 8,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   moreText: {
     fontSize: 13,
@@ -650,13 +665,18 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     marginBottom: 24,
   },
   actionSpacer: {
-    width: 12,
+    width: 8,
   },
   recentHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 12,
+  },
+  seeAllButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingLeft: 8,
   },
   seeAll: {
     fontSize: 14,

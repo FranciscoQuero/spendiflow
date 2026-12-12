@@ -19,7 +19,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { parseNumber, getDateISO, formatCurrency } from '../utils/formatters';
+import { parseAmount, getDateISO, formatCurrency } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 
@@ -35,22 +36,29 @@ export const AddBalanceScreen: React.FC = () => {
   const settings = useStore((state) => state.settings);
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
 
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
-    bankAccounts[0]?.id || null
-  );
+  // Solo cuentas activas: las archivadas no se listan ni se preseleccionan.
+  const activeAccounts = useMemo(() => bankAccounts.filter((a) => !a.archived), [bankAccounts]);
+  const { run, locked } = useSubmitLock();
+
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => {
+    const defaultId = settings.defaultAccountId;
+    if (defaultId && activeAccounts.some((a) => a.id === defaultId)) return defaultId;
+    return activeAccounts[0]?.id || null;
+  });
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
 
   const handleSave = () => {
     if (!selectedAccountId) {
       Alert.alert(t('common.error'), t('accounts.pleaseSelectAccount'));
-      return;
+      return false;
     }
 
-    const parsedAmount = parseNumber(amount);
-    if (parsedAmount <= 0) {
+    // Se admiten saldo 0 y negativo (descubierto); solo se rechaza lo que no es un número.
+    const parsedAmount = parseAmount(amount);
+    if (!Number.isFinite(parsedAmount)) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -62,15 +70,21 @@ export const AddBalanceScreen: React.FC = () => {
     });
 
     navigation.goBack();
+    return true;
   };
 
-  const canSave = selectedAccountId && parseNumber(amount) > 0;
+  const canSave = !!selectedAccountId && Number.isFinite(parseAmount(amount));
 
-  if (bankAccounts.length === 0) {
+  if (activeAccounts.length === 0) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.closeButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          >
             <Ionicons name="close" size={28} color={theme.text} />
           </Pressable>
           <Text style={styles.title}>{t('accounts.updateBalance')}</Text>
@@ -82,6 +96,7 @@ export const AddBalanceScreen: React.FC = () => {
           <Pressable
             style={styles.createButton}
             onPress={() => navigation.navigate('AddAccount')}
+            accessibilityRole="button"
           >
             <Text style={styles.createButtonText}>{t('accounts.addAccount')}</Text>
           </Pressable>
@@ -94,7 +109,12 @@ export const AddBalanceScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.closeButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+        >
           <Ionicons name="close" size={28} color={theme.text} />
         </Pressable>
         <Text style={styles.title}>{t('accounts.updateBalance')}</Text>
@@ -109,7 +129,7 @@ export const AddBalanceScreen: React.FC = () => {
       >
         {/* Account Selection */}
         <Text style={styles.label}>{t('accounts.selectAccount')}</Text>
-        {bankAccounts.map((account) => {
+        {activeAccounts.map((account) => {
           const lastBalance = account.balanceHistory[account.balanceHistory.length - 1];
           return (
             <Card
@@ -123,6 +143,8 @@ export const AddBalanceScreen: React.FC = () => {
                 Haptics.selectionAsync();
                 setSelectedAccountId(account.id);
               }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedAccountId === account.id }}
             >
               <View style={styles.accountInfo}>
                 <Text style={styles.accountName}>{account.name}</Text>
@@ -142,7 +164,13 @@ export const AddBalanceScreen: React.FC = () => {
 
         {/* Amount Input */}
         <Text style={[styles.label, { marginTop: 24 }]}>{t('accounts.newBalance')}</Text>
-        <AmountInput value={amount} onChangeText={setAmount} type="income" />
+        <AmountInput
+          value={amount}
+          onChangeText={setAmount}
+          type="income"
+          allowNegative
+          accessibilityLabel={t('accounts.newBalance')}
+        />
 
         {/* Note */}
         <Text style={styles.label}>{t('addTransaction.note')}</Text>
@@ -158,9 +186,10 @@ export const AddBalanceScreen: React.FC = () => {
       {/* Save Button */}
       <View style={styles.footer}>
         <Pressable
-          style={[styles.saveButton, !canSave && styles.disabledButton]}
-          onPress={handleSave}
-          disabled={!canSave}
+          style={[styles.saveButton, (!canSave || locked) && styles.disabledButton]}
+          onPress={() => run(handleSave)}
+          disabled={!canSave || locked}
+          accessibilityRole="button"
         >
           <Text style={styles.saveButtonText}>{t('common.save')}</Text>
         </Pressable>

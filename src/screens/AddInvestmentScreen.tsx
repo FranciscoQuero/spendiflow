@@ -17,7 +17,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { parseNumber, getDateISO } from '../utils/formatters';
+import { parseAmount, getDateISO } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { INVESTMENT_TYPES, investmentTypeI18nKey } from '../utils/investmentTypes';
 import { t } from '../locales/i18n';
 
@@ -36,16 +37,29 @@ export const AddInvestmentScreen: React.FC = () => {
   // existía puede rellenar solo uno, ambos o ninguno.
   const [totalContributed, setTotalContributed] = useState('');
   const [currentValue, setCurrentValue] = useState('');
+  const { run, locked } = useSubmitLock();
 
   const handleSave = () => {
     if (!name.trim()) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterInvestmentName'));
-      return;
+      return false;
     }
 
     if (!selectedType) {
       Alert.alert(t('common.error'), t('accounts.pleaseSelectType'));
-      return;
+      return false;
+    }
+
+    // Campos opcionales: vacíos se ignoran; si tienen algo, debe ser un importe válido.
+    const contributedAmount = totalContributed.trim() ? parseAmount(totalContributed) : 0;
+    const valueAmount = currentValue.trim() ? parseAmount(currentValue) : undefined;
+    if (
+      !Number.isFinite(contributedAmount) ||
+      contributedAmount < 0 ||
+      (valueAmount !== undefined && (!Number.isFinite(valueAmount) || valueAmount < 0))
+    ) {
+      Alert.alert(t('common.error'), t('common.invalidAmount'));
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -57,9 +71,9 @@ export const AddInvestmentScreen: React.FC = () => {
 
     // Total aportado hasta hoy: se registra como una única aportación
     // histórica, no como si empezaras de cero.
-    if (parseNumber(totalContributed) > 0) {
+    if (contributedAmount > 0) {
       addContribution(newInvestmentId, {
-        amount: parseNumber(totalContributed),
+        amount: contributedAmount,
         date: getDateISO(),
         note: t('accounts.previousContributionsNote'),
       });
@@ -67,9 +81,9 @@ export const AddInvestmentScreen: React.FC = () => {
 
     // Valor actual: independiente de lo aportado, para no forzar un
     // beneficio de 0% cuando la inversión ya tenía recorrido.
-    if (parseNumber(currentValue) > 0) {
+    if (valueAmount !== undefined) {
       addInvestmentValueEntry(newInvestmentId, {
-        value: parseNumber(currentValue),
+        value: valueAmount,
         date: getDateISO(),
       });
     }
@@ -77,13 +91,19 @@ export const AddInvestmentScreen: React.FC = () => {
     navigation.goBack();
   };
 
-  const canSave = name.trim() && selectedType;
+  const canSave = !!name.trim() && !!selectedType;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.closeButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+          hitSlop={4}
+        >
           <Ionicons name="close" size={28} color={theme.text} />
         </Pressable>
         <Text style={styles.title}>{t('accounts.addInvestment')}</Text>
@@ -156,9 +176,11 @@ export const AddInvestmentScreen: React.FC = () => {
       {/* Save Button */}
       <View style={styles.footer}>
         <Pressable
-          style={[styles.saveButton, !canSave && styles.disabledButton]}
-          onPress={handleSave}
-          disabled={!canSave}
+          style={[styles.saveButton, (!canSave || locked) && styles.disabledButton]}
+          onPress={() => run(handleSave)}
+          disabled={!canSave || locked}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSave || locked }}
         >
           <Text style={styles.saveButtonText}>{t('common.save')}</Text>
         </Pressable>

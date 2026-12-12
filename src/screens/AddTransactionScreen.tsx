@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import DateTimePicker, {
@@ -22,7 +23,13 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { parseNumber, getDateISO, formatDateLong } from '../utils/formatters';
+import {
+  parseNumber,
+  getDateISO,
+  formatDateLong,
+  formatAmountForInput,
+} from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { rankCategoriesByUsage, suggestFromConcept, ConceptSuggestion } from '../utils/suggestions';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
@@ -42,7 +49,7 @@ export const AddTransactionScreen: React.FC = () => {
   const theme = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
 
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProps>();
 
   const addTransaction = useStore((state) => state.addTransaction);
@@ -76,7 +83,9 @@ export const AddTransactionScreen: React.FC = () => {
   const isExpense = type === 'expense';
   const isTransfer = type === 'transfer';
 
-  const [amount, setAmount] = useState(prefillSource ? String(prefillSource.amount) : '');
+  const [amount, setAmount] = useState(
+    prefillSource ? formatAmountForInput(prefillSource.amount, settings.language) : ''
+  );
   const [concept, setConcept] = useState(prefillSource?.concept ?? '');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     prefillSource?.categoryId ?? null
@@ -109,6 +118,7 @@ export const AddTransactionScreen: React.FC = () => {
   const [conceptSuggestions, setConceptSuggestions] = useState<ConceptSuggestion[]>([]);
 
   const amountInputRef = useRef<AmountInputHandle>(null);
+  const { run, locked, release } = useSubmitLock();
 
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
 
@@ -281,13 +291,13 @@ export const AddTransactionScreen: React.FC = () => {
   };
 
   const handleSave = () => {
-    if (trySave()) {
-      navigation.goBack();
-    }
+    if (!trySave()) return false;
+    navigation.goBack();
+    return true;
   };
 
   const handleSaveAndAddAnother = () => {
-    if (!trySave()) return;
+    if (!trySave()) return false;
 
     // Mantiene tipo, fecha y cuenta; limpia el resto para el siguiente alta.
     setAmount('');
@@ -297,9 +307,16 @@ export const AddTransactionScreen: React.FC = () => {
     setConceptSuggestions([]);
     setNote('');
 
+    // Formulario limpio: se libera el cerrojo para permitir el siguiente alta.
+    release();
+
     // Re-enfoca el importe para poder seguir tecleando gastos sin tocar la pantalla.
     requestAnimationFrame(() => amountInputRef.current?.focus());
+    return true;
   };
+
+  // Una transferencia necesita al menos dos cuentas activas.
+  const notEnoughAccountsForTransfer = isTransfer && activeAccounts.length < 2;
 
   const canSave = isTransfer
     ? parseNumber(amount) > 0 && !!accountId && !!toAccountId && accountId !== toAccountId
@@ -318,7 +335,12 @@ export const AddTransactionScreen: React.FC = () => {
       <FormScrollView style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.closeButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          >
             <Ionicons name="close" size={28} color={theme.text} />
           </Pressable>
           <Text style={styles.title}>{screenTitle}</Text>
@@ -430,7 +452,22 @@ export const AddTransactionScreen: React.FC = () => {
             )}
           </View>
 
-          {isTransfer ? (
+          {notEnoughAccountsForTransfer ? (
+            <View style={styles.inputContainer}>
+              <View style={styles.infoBox}>
+                <Ionicons name="information-circle-outline" size={20} color={theme.primary} />
+                <Text style={styles.infoText}>{t('addTransaction.transferNeedsAccounts')}</Text>
+              </View>
+              <Pressable
+                style={styles.infoButton}
+                onPress={() => navigation.navigate('AddAccount')}
+                accessibilityRole="button"
+              >
+                <Ionicons name="add" size={18} color={theme.primary} />
+                <Text style={styles.infoButtonText}>{t('addTransaction.createAccount')}</Text>
+              </Pressable>
+            </View>
+          ) : isTransfer ? (
             <>
               {/* From Account */}
               <View style={styles.inputContainer}>
@@ -639,12 +676,17 @@ export const AddTransactionScreen: React.FC = () => {
                   styles.saveButton,
                   styles.secondaryButton,
                   { borderColor: accentColor },
-                  !canSave && styles.disabledButton,
+                  (!canSave || locked) && styles.disabledButton,
                 ]}
-                onPress={handleSaveAndAddAnother}
-                disabled={!canSave}
+                onPress={() => run(handleSaveAndAddAnother)}
+                disabled={!canSave || locked}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canSave || locked }}
               >
-                <Text style={[styles.saveButtonText, { color: accentColor }]}>
+                <Text
+                  style={[styles.saveButtonText, { color: accentColor, fontSize: 15 }]}
+                  numberOfLines={2}
+                >
                   {t('addTransaction.saveAndAddAnother')}
                 </Text>
               </Pressable>
@@ -654,10 +696,12 @@ export const AddTransactionScreen: React.FC = () => {
                 styles.saveButton,
                 styles.primaryButton,
                 saveButtonStyle,
-                !canSave && styles.disabledButton,
+                (!canSave || locked) && styles.disabledButton,
               ]}
-              onPress={handleSave}
-              disabled={!canSave}
+              onPress={() => run(handleSave)}
+              disabled={!canSave || locked}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !canSave || locked }}
             >
               <Text style={styles.saveButtonText}>{t('addTransaction.save')}</Text>
             </Pressable>
@@ -684,6 +728,39 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: theme.border,
+  },
+  infoBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: theme.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 14,
+  },
+  infoText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+    color: theme.text,
+  },
+  infoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    marginTop: 12,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.primary,
+  },
+  infoButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: theme.primary,
   },
   closeButton: {
     width: 40,
@@ -883,8 +960,11 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   saveButton: {
     borderRadius: 16,
-    padding: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    minHeight: 56,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryButton: {
     flex: 1,
@@ -908,7 +988,8 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   saveButtonText: {
     color: 'white',
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
+    textAlign: 'center',
   },
 });

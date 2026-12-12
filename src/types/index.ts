@@ -34,6 +34,12 @@ export interface Transaction {
   month: number; // 1-12
   year: number;
   note?: string;
+  /**
+   * Ajuste de conciliación creado en el cierre de mes: corrige el saldo de la
+   * cuenta, pero no es un gasto ni un ingreso real, así que no cuenta en
+   * resúmenes ni presupuestos.
+   */
+  isAdjustment?: boolean;
   createdAt: string;
 }
 
@@ -146,6 +152,8 @@ export interface RecurringRule {
   };
   frequency: RecurrenceFrequency;
   nextDueDate: string; // ISO date
+  /** Día del mes (1-31) en que se configuró la regla; evita que el clamp a fin de mes sea permanente. */
+  anchorDay?: number;
   active: boolean;
   createdAt: string;
 }
@@ -194,6 +202,7 @@ export interface AppSettings {
 export interface CategoryTotal {
   categoryId: string;
   categoryName: string;
+  categoryNameEn: string;
   total: number;
   percentage: number;
   color: string;

@@ -27,7 +27,8 @@ import {
 } from '../hooks/useAccounts';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate, parseNumber, getDateISO } from '../utils/formatters';
+import { formatCurrency, formatDate, parseAmount, getDateISO } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 
@@ -69,6 +70,7 @@ export const AccountDetailScreen: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [newBalance, setNewBalance] = useState('');
   const [note, setNote] = useState('');
+  const { run, locked, release } = useSubmitLock();
 
   const account = bankAccounts.find((a) => a.id === id);
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
@@ -89,7 +91,12 @@ export const AccountDetailScreen: React.FC = () => {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+          >
             <Ionicons name="arrow-back" size={24} color={theme.text} />
           </Pressable>
         </View>
@@ -107,12 +114,24 @@ export const AccountDetailScreen: React.FC = () => {
   const handleDelete = () => {
     Alert.alert(
       t('common.delete'),
-      t('accounts.deleteAccountConfirm', { name: account.name }),
+      t('accounts.deleteAccountCascadeConfirm', { name: account.name }),
       [
         { text: t('common.cancel'), style: 'cancel' },
+        ...(account.archived
+          ? []
+          : [
+              {
+                text: t('accounts.archiveInstead'),
+                onPress: () => {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  updateBankAccount(id, { archived: true });
+                  navigation.goBack();
+                },
+              },
+            ]),
         {
           text: t('common.delete'),
-          style: 'destructive',
+          style: 'destructive' as const,
           onPress: () => {
             deleteBankAccount(id);
             navigation.goBack();
@@ -145,11 +164,21 @@ export const AccountDetailScreen: React.FC = () => {
     );
   };
 
+  const openAddModal = () => {
+    release();
+    setShowAddModal(true);
+  };
+
+  const closeAddModal = () => {
+    setShowAddModal(false);
+  };
+
   const handleAddBalance = () => {
-    const parsedAmount = parseNumber(newBalance);
-    if (parsedAmount <= 0) {
+    // Se admiten saldo 0 y negativo (descubierto); solo se rechaza lo que no es un número.
+    const parsedAmount = parseAmount(newBalance);
+    if (!Number.isFinite(parsedAmount)) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -162,19 +191,27 @@ export const AccountDetailScreen: React.FC = () => {
     setNewBalance('');
     setNote('');
     setShowAddModal(false);
+    return true;
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{account.name}</Text>
         <Pressable
           onPress={() => navigation.navigate('AddAccount', { accountId: id })}
           style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.edit')}
         >
           <Ionicons name="create-outline" size={22} color={theme.text} />
         </Pressable>
@@ -198,7 +235,8 @@ export const AccountDetailScreen: React.FC = () => {
 
           <Pressable
             style={styles.updateButton}
-            onPress={() => setShowAddModal(true)}
+            onPress={openAddModal}
+            accessibilityRole="button"
           >
             <Ionicons name="add-circle" size={20} color="white" />
             <Text style={styles.updateButtonText}>
@@ -239,6 +277,9 @@ export const AccountDetailScreen: React.FC = () => {
           <Pressable
             style={styles.sectionAddButton}
             onPress={() => navigation.navigate('AddProvision', { accountId: id })}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={t('accounts.addProvision')}
           >
             <Ionicons name="add-circle" size={26} color={theme.primary} />
           </Pressable>
@@ -322,7 +363,11 @@ export const AccountDetailScreen: React.FC = () => {
 
         {/* Archive / Delete */}
         <View style={styles.footerActions}>
-          <Pressable style={styles.footerButton} onPress={handleArchiveToggle}>
+          <Pressable
+            style={styles.footerButton}
+            onPress={handleArchiveToggle}
+            accessibilityRole="button"
+          >
             <Ionicons
               name={account.archived ? 'archive' : 'archive-outline'}
               size={18}
@@ -332,7 +377,11 @@ export const AccountDetailScreen: React.FC = () => {
               {account.archived ? t('accounts.unarchiveAccount') : t('accounts.archiveAccount')}
             </Text>
           </Pressable>
-          <Pressable style={styles.footerButton} onPress={handleDelete}>
+          <Pressable
+            style={styles.footerButton}
+            onPress={handleDelete}
+            accessibilityRole="button"
+          >
             <Ionicons name="trash-outline" size={18} color={theme.expense} />
             <Text style={[styles.footerButtonText, { color: theme.expense }]}>
               {t('common.delete')}
@@ -342,15 +391,26 @@ export const AccountDetailScreen: React.FC = () => {
       </ScrollView>
 
       {/* Add Balance Modal */}
-      <Modal visible={showAddModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showAddModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeAddModal}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={() => setShowAddModal(false)}>
+              <Pressable onPress={closeAddModal} hitSlop={10} accessibilityRole="button">
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{t('accounts.updateBalance')}</Text>
-              <Pressable onPress={handleAddBalance}>
+              <Pressable
+                onPress={() => run(handleAddBalance)}
+                disabled={locked}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: locked }}
+              >
                 <Text style={styles.saveText}>{t('common.save')}</Text>
               </Pressable>
             </View>
@@ -358,7 +418,13 @@ export const AccountDetailScreen: React.FC = () => {
               contentContainerStyle={styles.modalContent}
               keyboardShouldPersistTaps="handled"
             >
-              <AmountInput value={newBalance} onChangeText={setNewBalance} type="income" />
+              <AmountInput
+                value={newBalance}
+                onChangeText={setNewBalance}
+                type="income"
+                allowNegative
+                accessibilityLabel={t('accounts.newBalance')}
+              />
               <Text style={styles.inputLabel}>{t('addTransaction.note')}</Text>
               <TextInput
                 style={styles.input}

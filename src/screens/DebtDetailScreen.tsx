@@ -20,7 +20,14 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate, parseNumber, getDateISO } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDate,
+  parseAmount,
+  getDateISO,
+  roundMoney,
+  localeForLanguage, formatPercentage } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { PaymentKind } from '../types';
@@ -45,9 +52,10 @@ export const DebtDetailScreen: React.FC = () => {
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentKind, setPaymentKind] = useState<PaymentKind>('installment');
   const [note, setNote] = useState('');
+  const { run: runSave, locked: saving, release: releaseSave } = useSubmitLock();
 
   const debt = debts.find((d) => d.id === id);
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
 
   const totalPaid = useMemo(() => {
     if (!debt) return 0;
@@ -72,7 +80,13 @@ export const DebtDetailScreen: React.FC = () => {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+            hitSlop={4}
+          >
             <Ionicons name="arrow-back" size={24} color={theme.text} />
           </Pressable>
         </View>
@@ -84,8 +98,35 @@ export const DebtDetailScreen: React.FC = () => {
   }
 
   const isIOwe = debt.direction === 'iOwe';
-  const remaining = Math.max(debt.totalAmount - totalPaid, 0);
-  const progressPercent = debt.totalAmount > 0 ? (totalPaid / debt.totalAmount) * 100 : 0;
+  // Redondeado a céntimos: evita que residuos de coma flotante (p. ej. 4 - 1,01 - 2,02)
+  // impidan pagar lo pendiente exacto.
+  const remaining = roundMoney(Math.max(debt.totalAmount - totalPaid, 0));
+  const progressPercent =
+    debt.totalAmount > 0 ? Math.min((totalPaid / debt.totalAmount) * 100, 100) : 0;
+  const formattedInterest =
+    debt.interestRate !== undefined
+      ? new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(
+          debt.interestRate / 100
+        )
+      : '';
+
+  const resetPaymentForm = () => {
+    setPaymentAmount('');
+    setNote('');
+    setPaymentKind('installment');
+  };
+
+  const openAddModal = () => {
+    releaseSave();
+    resetPaymentForm();
+    setShowAddModal(true);
+  };
+
+  const closeAddModal = () => {
+    setShowAddModal(false);
+    resetPaymentForm();
+    releaseSave();
+  };
 
   const handleDelete = () => {
     Alert.alert(
@@ -110,15 +151,15 @@ export const DebtDetailScreen: React.FC = () => {
   };
 
   const handleAddPayment = () => {
-    const parsedAmount = parseNumber(paymentAmount);
-    if (parsedAmount <= 0) {
+    const parsedAmount = roundMoney(parseAmount(paymentAmount));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     if (parsedAmount > remaining) {
       Alert.alert(t('common.error'), t('debts.paymentExceedsRemaining'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -147,15 +188,33 @@ export const DebtDetailScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{debt.creditorName}</Text>
         <View style={styles.headerActions}>
-          <Pressable onPress={handleEdit} style={styles.backButton}>
+          <Pressable
+            onPress={handleEdit}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.edit')}
+            hitSlop={4}
+          >
             <Ionicons name="create-outline" size={22} color={theme.text} />
           </Pressable>
-          <Pressable onPress={handleDelete} style={styles.backButton}>
+          <Pressable
+            onPress={handleDelete}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.delete')}
+            hitSlop={4}
+          >
             <Ionicons name="trash-outline" size={24} color={theme.expense} />
           </Pressable>
         </View>
@@ -172,7 +231,7 @@ export const DebtDetailScreen: React.FC = () => {
                 { borderColor: isIOwe ? theme.income : theme.primary },
               ]}
             >
-              <Text style={styles.progressPercent}>{progressPercent.toFixed(0)}%</Text>
+              <Text style={styles.progressPercent}>{formatPercentage(progressPercent, 0, locale)}</Text>
               <Text style={styles.progressLabel}>{t('accounts.paid')}</Text>
             </View>
           </View>
@@ -249,7 +308,8 @@ export const DebtDetailScreen: React.FC = () => {
                 styles.paymentButton,
                 { backgroundColor: isIOwe ? theme.income : theme.primary },
               ]}
-              onPress={() => setShowAddModal(true)}
+              onPress={openAddModal}
+              accessibilityRole="button"
             >
               <Ionicons name="card" size={20} color="white" />
               <Text style={styles.paymentButtonText}>
@@ -260,7 +320,7 @@ export const DebtDetailScreen: React.FC = () => {
 
           {debt.interestRate !== undefined && (
             <Text style={styles.interestRate}>
-              {t('debts.interestRate')}: {debt.interestRate}%
+              {t('debts.interestRate')}: {formattedInterest}
             </Text>
           )}
         </Card>
@@ -314,18 +374,31 @@ export const DebtDetailScreen: React.FC = () => {
       </ScrollView>
 
       {/* Add Payment Modal */}
-      <Modal visible={showAddModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showAddModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeAddModal}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={() => setShowAddModal(false)}>
+              <Pressable onPress={closeAddModal} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>
                 {isIOwe ? t('debts.addPayment') : t('debts.registerCollection')}
               </Text>
-              <Pressable onPress={handleAddPayment}>
-                <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Pressable
+                onPress={() => runSave(handleAddPayment)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                hitSlop={12}
+              >
+                <Text style={[styles.saveText, saving && styles.disabledText]}>
+                  {t('common.save')}
+                </Text>
               </Pressable>
             </View>
             <ScrollView
@@ -641,6 +714,9 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     fontSize: 16,
     color: theme.primary,
     fontWeight: '600',
+  },
+  disabledText: {
+    opacity: 0.5,
   },
   modalContent: {
     padding: 20,

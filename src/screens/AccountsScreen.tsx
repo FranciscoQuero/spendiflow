@@ -28,7 +28,7 @@ import {
 } from '../utils/investments';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
 import { investmentTypeI18nKey } from '../utils/investmentTypes';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
@@ -168,6 +168,7 @@ export const AccountsScreen: React.FC = () => {
               onPress={() =>
                 navigation.navigate('ProvisionDetail', { provisionId: provision.id })
               }
+              accessibilityRole="button"
             >
               <Ionicons
                 name={provision.icon as keyof typeof Ionicons.glyphMap}
@@ -185,6 +186,9 @@ export const AccountsScreen: React.FC = () => {
           <Pressable
             style={styles.provisionAddChip}
             onPress={() => navigation.navigate('AddProvision', { accountId: account.id })}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={t('accounts.addProvision')}
           >
             <Ionicons name="add" size={14} color={theme.primary} />
           </Pressable>
@@ -239,7 +243,7 @@ export const AccountsScreen: React.FC = () => {
                 {gain >= 0 ? '+' : ''}
                 {formatCurrency(gain, settings.currencySymbol, locale)}
                 {percent !== null &&
-                  ` (${percent >= 0 ? '+' : ''}${percent.toFixed(1)}%)`}
+                  ` (${percent >= 0 ? '+' : ''}${formatPercentage(percent, 1, locale)})`}
               </Text>
             </Text>
           )}
@@ -275,7 +279,7 @@ export const AccountsScreen: React.FC = () => {
             <View
               style={[
                 styles.progressFill,
-                { width: `${progress}%`, backgroundColor: accentColor },
+                { width: `${Math.min(Math.max(progress, 0), 100)}%`, backgroundColor: accentColor },
               ]}
             />
           </View>
@@ -290,7 +294,7 @@ export const AccountsScreen: React.FC = () => {
               ]}
             >
               {variant === 'iOwe' ? t('accounts.remaining') : t('debts.pendingToCollect')}:{' '}
-              {variant === 'owedToMe' ? '+' : ''}
+              {variant === 'owedToMe' && remaining > 0 ? '+' : ''}
               {formatCurrency(remaining, settings.currencySymbol, locale)}
             </Text>
           </View>
@@ -302,13 +306,21 @@ export const AccountsScreen: React.FC = () => {
   const SectionHeader = ({
     title,
     onAdd,
+    addLabel,
   }: {
     title: string;
     onAdd: () => void;
+    addLabel: string;
   }) => (
     <View style={styles.sectionHeader}>
       <Text style={styles.sectionTitle}>{title}</Text>
-      <Pressable style={styles.addButton} onPress={onAdd}>
+      <Pressable
+        style={styles.addButton}
+        onPress={onAdd}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={addLabel}
+      >
         <Ionicons name="add-circle" size={28} color={theme.primary} />
       </Pressable>
     </View>
@@ -324,10 +336,13 @@ export const AccountsScreen: React.FC = () => {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerRow}>
-            <Text style={styles.title}>{t('accounts.title')}</Text>
+            <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              {t('accounts.title')}
+            </Text>
             <Pressable
               style={styles.monthCloseButton}
               onPress={() => navigation.navigate('MonthClose')}
+              accessibilityRole="button"
             >
               <Ionicons name="checkmark-done-circle-outline" size={18} color={theme.primary} />
               <Text style={styles.monthCloseButtonText}>{t('monthClose.entryPoint')}</Text>
@@ -374,6 +389,7 @@ export const AccountsScreen: React.FC = () => {
         <SectionHeader
           title={t('accounts.bankAccounts')}
           onAdd={() => navigation.navigate('AddAccount')}
+          addLabel={t('accounts.addAccount')}
         />
         {activeAccounts.length > 0 ? (
           activeAccounts.map(renderBankAccount)
@@ -387,6 +403,7 @@ export const AccountsScreen: React.FC = () => {
         <SectionHeader
           title={t('accounts.investments')}
           onAdd={() => navigation.navigate('AddInvestment')}
+          addLabel={t('accounts.addInvestment')}
         />
         {investments.length > 0 ? (
           investments.map(renderInvestment)
@@ -400,6 +417,7 @@ export const AccountsScreen: React.FC = () => {
         <SectionHeader
           title={t('accounts.debts')}
           onAdd={() => navigation.navigate('AddDebt')}
+          addLabel={t('accounts.addDebt')}
         />
         {iOweDebts.length > 0 ? (
           iOweDebts.map((debt) => renderDebt(debt, 'iOwe'))
@@ -422,6 +440,8 @@ export const AccountsScreen: React.FC = () => {
             <Pressable
               style={styles.archivedHeader}
               onPress={() => setShowArchived((prev) => !prev)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showArchived }}
             >
               <Text style={styles.sectionTitle}>
                 {t('accounts.archivedSection')} ({archivedAccounts.length})
@@ -461,6 +481,8 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     justifyContent: 'space-between',
   },
   title: {
+    flex: 1,
+    marginRight: 12,
     fontSize: 28,
     fontWeight: '700',
     color: theme.text,

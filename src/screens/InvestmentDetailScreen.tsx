@@ -21,7 +21,14 @@ import { getInvestmentValue } from '../hooks/useAccounts';
 import { computeInvestmentReturn, hasInvestmentValue } from '../utils/investments';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate, parseNumber, getDateISO } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDate,
+  parseAmount,
+  getDateISO,
+  localeForLanguage,
+} from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { investmentTypeI18nKey } from '../utils/investmentTypes';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
@@ -50,9 +57,10 @@ export const InvestmentDetailScreen: React.FC = () => {
   const [newAmount, setNewAmount] = useState('');
   const [note, setNote] = useState('');
   const [valueNote, setValueNote] = useState('');
+  const { run: runSave, locked: saving, release: releaseSave } = useSubmitLock();
 
   const investment = investments.find((i) => i.id === id);
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
 
   const totalContributed = useMemo(() => {
     if (!investment) return 0;
@@ -73,7 +81,13 @@ export const InvestmentDetailScreen: React.FC = () => {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+            hitSlop={4}
+          >
             <Ionicons name="arrow-back" size={24} color={theme.text} />
           </Pressable>
         </View>
@@ -102,11 +116,33 @@ export const InvestmentDetailScreen: React.FC = () => {
     );
   };
 
+  // Los dos modales comparten el campo de importe: se limpia siempre al abrir y
+  // al cerrar para que no arrastre lo escrito en el otro.
+  const resetModalFields = () => {
+    setNewAmount('');
+    setNote('');
+    setValueNote('');
+  };
+
+  const openModal = (which: 'contribution' | 'value') => {
+    resetModalFields();
+    releaseSave();
+    if (which === 'contribution') setShowAddModal(true);
+    else setShowValueModal(true);
+  };
+
+  const closeModals = () => {
+    setShowAddModal(false);
+    setShowValueModal(false);
+    resetModalFields();
+    releaseSave();
+  };
+
   const handleAddContribution = () => {
-    const parsedAmount = parseNumber(newAmount);
-    if (parsedAmount <= 0) {
+    const parsedAmount = parseAmount(newAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -122,10 +158,11 @@ export const InvestmentDetailScreen: React.FC = () => {
   };
 
   const handleUpdateValue = () => {
-    const parsedAmount = parseNumber(newAmount);
-    if (parsedAmount <= 0) {
+    // Se admite 0 (pérdida total de la inversión).
+    const parsedAmount = parseAmount(newAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -160,11 +197,23 @@ export const InvestmentDetailScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{investment.name}</Text>
-        <Pressable onPress={handleDelete} style={styles.backButton}>
+        <Pressable
+          onPress={handleDelete}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.delete')}
+          hitSlop={4}
+        >
           <Ionicons name="trash-outline" size={24} color={theme.expense} />
         </Pressable>
       </View>
@@ -229,7 +278,11 @@ export const InvestmentDetailScreen: React.FC = () => {
                 ]}
               >
                 {percent >= 0 ? '+' : ''}
-                {percent.toFixed(2)}%
+                {new Intl.NumberFormat(locale, {
+                  style: 'percent',
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }).format(percent / 100)}
               </Text>
             </View>
           )}
@@ -237,14 +290,16 @@ export const InvestmentDetailScreen: React.FC = () => {
           <View style={styles.buttonRow}>
             <Pressable
               style={[styles.actionButton, { backgroundColor: theme.income }]}
-              onPress={() => setShowAddModal(true)}
+              onPress={() => openModal('contribution')}
+              accessibilityRole="button"
             >
               <Ionicons name="add" size={20} color="white" />
               <Text style={styles.buttonText}>{t('accounts.addContribution')}</Text>
             </Pressable>
             <Pressable
               style={[styles.actionButton, { backgroundColor: theme.primary }]}
-              onPress={() => setShowValueModal(true)}
+              onPress={() => openModal('value')}
+              accessibilityRole="button"
             >
               <Ionicons name="refresh" size={20} color="white" />
               <Text style={styles.buttonText}>{t('accounts.updateValue')}</Text>
@@ -314,7 +369,9 @@ export const InvestmentDetailScreen: React.FC = () => {
                     <Pressable
                       onPress={() => handleDeleteValueEntry(entry.id)}
                       style={styles.valueHistoryDeleteButton}
-                      hitSlop={8}
+                      hitSlop={14}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('common.delete')}
                     >
                       <Ionicons name="trash-outline" size={16} color={theme.textSecondary} />
                     </Pressable>
@@ -330,16 +387,29 @@ export const InvestmentDetailScreen: React.FC = () => {
       </ScrollView>
 
       {/* Add Contribution Modal */}
-      <Modal visible={showAddModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showAddModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeModals}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={() => setShowAddModal(false)}>
+              <Pressable onPress={closeModals} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{t('accounts.addContribution')}</Text>
-              <Pressable onPress={handleAddContribution}>
-                <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Pressable
+                onPress={() => runSave(handleAddContribution)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                hitSlop={12}
+              >
+                <Text style={[styles.saveText, saving && styles.disabledText]}>
+                  {t('common.save')}
+                </Text>
               </Pressable>
             </View>
             <ScrollView
@@ -361,16 +431,29 @@ export const InvestmentDetailScreen: React.FC = () => {
       </Modal>
 
       {/* Update Value Modal */}
-      <Modal visible={showValueModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showValueModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeModals}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={() => setShowValueModal(false)}>
+              <Pressable onPress={closeModals} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{t('accounts.updateCurrentValue')}</Text>
-              <Pressable onPress={handleUpdateValue}>
-                <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Pressable
+                onPress={() => runSave(handleUpdateValue)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                hitSlop={12}
+              >
+                <Text style={[styles.saveText, saving && styles.disabledText]}>
+                  {t('common.save')}
+                </Text>
               </Pressable>
             </View>
             <ScrollView
@@ -601,6 +684,9 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     fontSize: 16,
     color: theme.primary,
     fontWeight: '600',
+  },
+  disabledText: {
+    opacity: 0.5,
   },
   modalContent: {
     padding: 20,

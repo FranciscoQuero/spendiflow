@@ -171,7 +171,11 @@ export const computeUnbudgetedSpending = (
   return transactions
     .filter(
       (t) =>
-        t.type === 'expense' && t.scope === 'personal' && t.month === month && t.year === year
+        t.type === 'expense' &&
+        !t.isAdjustment &&
+        t.scope === 'personal' &&
+        t.month === month &&
+        t.year === year
     )
     .filter((t) => {
       if (!t.categoryId) return true;

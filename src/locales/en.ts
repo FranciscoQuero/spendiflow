@@ -9,6 +9,7 @@ export default {
   nav: {
     home: 'Home',
     transactions: 'Transactions',
+    transactionsShort: 'Activity',
     charts: 'Charts',
     accounts: 'Accounts',
     settings: 'Settings',
@@ -61,6 +62,9 @@ export default {
     noResultsHint: 'Try a different description or note',
     deletedMessage: 'Transaction deleted',
     undo: 'Undo',
+    deleteTitle: 'Delete transaction',
+    deleteConfirm: 'Delete this transaction?',
+    clearSearch: 'Clear search',
   },
 
   // Add Transaction
@@ -98,6 +102,8 @@ export default {
     scope: 'Scope',
     scopePersonal: 'Personal',
     scopeBusiness: 'Business',
+    transferNeedsAccounts: 'You need at least two active accounts to make a transfer.',
+    createAccount: 'Create account',
   },
 
   // Categories
@@ -230,6 +236,11 @@ export default {
     archiveConfirm: 'Archive "%{name}"? You can restore it later.',
     unarchiveConfirm: 'Unarchive "%{name}"?',
     deleteAccountConfirm: 'Delete "%{name}"?',
+    deleteAccountCascadeConfirm:
+      'Delete "%{name}"? Its savings pots and recurring transfers will also be deleted. If you only want to hide it, archive it instead: you can restore it later.',
+    archiveInstead: 'Archive',
+    invalidFloor: 'Enter a valid floor or leave it empty',
+    invalidOwnership: 'Ownership must be between 1 and 100',
     selectAccount: 'Select account',
     newBalance: 'New balance',
     balanceHistory: 'Balance history',
@@ -300,6 +311,7 @@ export default {
     editCategory: 'Edit category',
     editSubcategory: 'Edit subcategory',
     deleteCategoryConfirm: 'Delete "%{name}"?',
+    cannotDeleteLastCategory: 'You need to keep at least one category of this type',
     nameSpanish: 'Name (Spanish)',
     nameEnglish: 'Name (English)',
     categoryNamePlaceholderEs: 'E.g.: Transporte',
@@ -324,6 +336,8 @@ export default {
     importErrorInvalidFile: 'The selected file is not a valid Spendiflow backup.',
     importErrorGeneric: 'Could not import the file. Check that it is valid JSON.',
     about: 'About',
+    privacyPolicy: 'Privacy policy',
+    contactSupport: 'Contact support',
     version: 'Version',
     dangerZone: 'Danger zone',
     deleteAllData: 'Delete all data',
@@ -376,6 +390,12 @@ export default {
     currency: '€',
     underConstruction: 'Under construction',
     pleaseEnterName: 'Please enter a name',
+    back: 'Back',
+    amount: 'Amount',
+    toggleSign: 'Toggle sign (positive or negative)',
+    more: 'More options',
+    openSettings: 'Open Settings',
+    invalidAmount: 'Enter a valid amount',
   },
 
   // Transfers
@@ -384,6 +404,12 @@ export default {
   },
 
   // Error boundary (unexpected error screen)
+  storageError: {
+    title: "We couldn't load your data",
+    message:
+      "Your data is still stored on this device and hasn't been changed. Close the app and open it again. If the problem persists, contact support from the Spendiflow website.",
+  },
+
   errorBoundary: {
     title: 'Something went wrong',
     message: 'An unexpected error occurred. You can try again.',
@@ -417,6 +443,7 @@ export default {
     of: 'of',
     pleaseEnterName: 'Please enter a name',
     pleaseSelectAccount: 'Please select an account',
+    invalidTarget: 'Enter a valid target greater than 0',
   },
 
   // Debts
@@ -455,6 +482,9 @@ export default {
     pleaseEnterDebtorName: 'Please enter a debtor name',
     notes: 'Notes',
     deleteConfirm: 'Delete "%{name}"?',
+    totalBelowPaid: 'The total amount cannot be less than what has already been paid or collected',
+    invalidMonthlyPayment: 'Enter a valid monthly payment',
+    invalidInterestRate: 'Enter a valid interest rate',
   },
 
   // Recurring rules

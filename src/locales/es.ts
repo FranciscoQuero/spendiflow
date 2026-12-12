@@ -9,6 +9,7 @@ export default {
   nav: {
     home: 'Inicio',
     transactions: 'Transacciones',
+    transactionsShort: 'Movimientos',
     charts: 'Gráficos',
     accounts: 'Cuentas',
     settings: 'Ajustes',
@@ -61,6 +62,9 @@ export default {
     noResultsHint: 'Prueba con otro concepto o nota',
     deletedMessage: 'Movimiento eliminado',
     undo: 'Deshacer',
+    deleteTitle: 'Eliminar movimiento',
+    deleteConfirm: '¿Eliminar este movimiento?',
+    clearSearch: 'Borrar búsqueda',
   },
 
   // Add Transaction
@@ -98,6 +102,9 @@ export default {
     scope: 'Ámbito',
     scopePersonal: 'Personal',
     scopeBusiness: 'Negocio',
+    transferNeedsAccounts:
+      'Para hacer una transferencia necesitas al menos dos cuentas activas.',
+    createAccount: 'Crear cuenta',
   },
 
   // Categories (matching Excel)
@@ -230,6 +237,11 @@ export default {
     archiveConfirm: '¿Archivar "%{name}"? Podrás recuperarla luego.',
     unarchiveConfirm: '¿Desarchivar "%{name}"?',
     deleteAccountConfirm: '¿Eliminar "%{name}"?',
+    deleteAccountCascadeConfirm:
+      '¿Eliminar "%{name}"? También se borrarán sus huchas y sus transferencias recurrentes. Si solo quieres ocultarla, archívala: podrás recuperarla luego.',
+    archiveInstead: 'Archivar',
+    invalidFloor: 'Introduce un suelo válido o déjalo vacío',
+    invalidOwnership: 'La titularidad debe estar entre 1 y 100',
     selectAccount: 'Selecciona una cuenta',
     newBalance: 'Nuevo saldo',
     balanceHistory: 'Historial de saldos',
@@ -300,6 +312,7 @@ export default {
     editCategory: 'Editar categoría',
     editSubcategory: 'Editar subcategoría',
     deleteCategoryConfirm: '¿Eliminar "%{name}"?',
+    cannotDeleteLastCategory: 'Debe quedar al menos una categoría de este tipo',
     nameSpanish: 'Nombre (español)',
     nameEnglish: 'Nombre (inglés)',
     categoryNamePlaceholderEs: 'Ej: Transporte',
@@ -324,6 +337,8 @@ export default {
     importErrorInvalidFile: 'El archivo seleccionado no es una copia de seguridad válida de Spendiflow.',
     importErrorGeneric: 'No se pudo importar el archivo. Comprueba que sea un JSON válido.',
     about: 'Acerca de',
+    privacyPolicy: 'Política de privacidad',
+    contactSupport: 'Contactar con soporte',
     version: 'Versión',
     dangerZone: 'Zona de peligro',
     deleteAllData: 'Borrar todos los datos',
@@ -376,6 +391,12 @@ export default {
     currency: '€',
     underConstruction: 'En construcción',
     pleaseEnterName: 'Introduce un nombre',
+    back: 'Volver',
+    amount: 'Importe',
+    toggleSign: 'Cambiar signo (positivo o negativo)',
+    more: 'Más opciones',
+    openSettings: 'Abrir Ajustes',
+    invalidAmount: 'Introduce un importe válido',
   },
 
   // Transfers
@@ -384,6 +405,12 @@ export default {
   },
 
   // Error boundary (pantalla de error inesperado)
+  storageError: {
+    title: 'No se han podido cargar tus datos',
+    message:
+      'Tus datos siguen guardados en el dispositivo y no se han modificado. Cierra la app y vuelve a abrirla. Si el problema continúa, contacta con soporte desde la web de Spendiflow.',
+  },
+
   errorBoundary: {
     title: 'Algo ha ido mal',
     message: 'Ha ocurrido un error inesperado. Puedes intentarlo de nuevo.',
@@ -417,6 +444,7 @@ export default {
     of: 'de',
     pleaseEnterName: 'Introduce un nombre',
     pleaseSelectAccount: 'Selecciona una cuenta',
+    invalidTarget: 'Introduce un objetivo válido mayor que 0',
   },
 
   // Debts
@@ -455,6 +483,9 @@ export default {
     pleaseEnterDebtorName: 'Introduce el nombre del deudor',
     notes: 'Notas',
     deleteConfirm: '¿Eliminar "%{name}"?',
+    totalBelowPaid: 'El importe total no puede ser menor que lo ya pagado o cobrado',
+    invalidMonthlyPayment: 'Introduce una cuota mensual válida',
+    invalidInterestRate: 'Introduce un tipo de interés válido',
   },
 
   // Recurring rules

@@ -21,7 +21,11 @@ export const groupPlannedEvents = (
   events: PlannedEvent[],
   referenceDate: Date = new Date()
 ): GroupedPlannedEvents => {
-  const refTime = referenceDate.getTime();
+  // Un evento de hoy cuenta como próximo durante todo el día: se compara con
+  // el inicio del día local de referencia, no con la hora exacta.
+  const startOfDay = new Date(referenceDate);
+  startOfDay.setHours(0, 0, 0, 0);
+  const refTime = startOfDay.getTime();
   const pending = events.filter((e) => !e.done);
   const done = events.filter((e) => e.done);
 

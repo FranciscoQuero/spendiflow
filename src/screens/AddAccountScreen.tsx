@@ -17,7 +17,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { parseNumber, getDateISO } from '../utils/formatters';
+import { parseAmount, getDateISO, formatAmountForInput } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { AccountRole } from '../types';
@@ -56,6 +57,8 @@ export const AddAccountScreen: React.FC = () => {
   const addBankAccount = useStore((state) => state.addBankAccount);
   const updateBankAccount = useStore((state) => state.updateBankAccount);
   const addBalanceEntry = useStore((state) => state.addBalanceEntry);
+  const language = useStore((state) => state.settings.language);
+  const { run, locked } = useSubmitLock();
 
   const existingAccount = accountId
     ? bankAccounts.find((a) => a.id === accountId)
@@ -67,7 +70,9 @@ export const AddAccountScreen: React.FC = () => {
   const [initialBalance, setInitialBalance] = useState('');
   const [role, setRole] = useState<AccountRole>(existingAccount?.role ?? 'personal');
   const [floor, setFloor] = useState(
-    existingAccount?.floor !== undefined ? String(existingAccount.floor) : ''
+    existingAccount?.floor !== undefined
+      ? formatAmountForInput(existingAccount.floor, language)
+      : ''
   );
   const [ownershipPercent, setOwnershipPercent] = useState(
     existingAccount ? String(Math.round(existingAccount.ownershipShare * 100)) : '100'
@@ -92,22 +97,37 @@ export const AddAccountScreen: React.FC = () => {
     try {
       if (!name.trim()) {
         Alert.alert(t('common.error'), t('accounts.pleaseEnterAccountName'));
-        return;
+        return false;
       }
 
       if (role !== 'cash' && !bankName.trim()) {
         Alert.alert(t('common.error'), t('accounts.pleaseEnterBankName'));
-        return;
+        return false;
+      }
+
+      // Suelo opcional: vacío = sin suelo; si hay texto, debe ser un número válido.
+      const parsedFloor = floor.trim() ? parseAmount(floor) : undefined;
+      if (parsedFloor !== undefined && !Number.isFinite(parsedFloor)) {
+        Alert.alert(t('common.error'), t('accounts.invalidFloor'));
+        return false;
+      }
+
+      // Titularidad entre 1 y 100 (vacío = 100%).
+      const parsedOwnership = ownershipPercent.trim() ? parseInt(ownershipPercent, 10) : 100;
+      if (!Number.isFinite(parsedOwnership) || parsedOwnership < 1 || parsedOwnership > 100) {
+        Alert.alert(t('common.error'), t('accounts.invalidOwnership'));
+        return false;
+      }
+      const ownershipShare = parsedOwnership / 100;
+
+      // Saldo inicial opcional: admite 0 y negativos (cuentas en descubierto).
+      const balance = initialBalance.trim() ? parseAmount(initialBalance) : undefined;
+      if (!isEditMode && balance !== undefined && !Number.isFinite(balance)) {
+        Alert.alert(t('common.error'), t('common.invalidAmount'));
+        return false;
       }
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-      const parsedFloor = floor.trim() ? parseNumber(floor) : undefined;
-      const parsedOwnership = Math.min(
-        100,
-        Math.max(0, ownershipPercent.trim() ? parseInt(ownershipPercent, 10) : 100)
-      );
-      const ownershipShare = parsedOwnership / 100;
 
       if (isEditMode && accountId) {
         updateBankAccount(accountId, {
@@ -118,7 +138,7 @@ export const AddAccountScreen: React.FC = () => {
           ownershipShare,
         });
         navigation.goBack();
-        return;
+        return true;
       }
 
       const newAccountId = addBankAccount({
@@ -130,8 +150,7 @@ export const AddAccountScreen: React.FC = () => {
         archived: false,
       });
 
-      const balance = parseNumber(initialBalance);
-      if (balance > 0) {
+      if (balance !== undefined) {
         addBalanceEntry(newAccountId, {
           amount: balance,
           date: getDateISO(),
@@ -140,9 +159,11 @@ export const AddAccountScreen: React.FC = () => {
       }
 
       navigation.goBack();
+      return true;
     } catch (error) {
       console.error('Error saving account:', error);
       Alert.alert(t('common.error'), String(error));
+      return false;
     }
   };
 
@@ -152,7 +173,12 @@ export const AddAccountScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.closeButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+        >
           <Ionicons name="close" size={28} color={theme.text} />
         </Pressable>
         <Text style={styles.title}>
@@ -202,6 +228,8 @@ export const AddAccountScreen: React.FC = () => {
                 key={option}
                 style={[styles.chip, role === option && styles.chipSelected]}
                 onPress={() => handleSelectRole(option)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: role === option }}
               >
                 <Text
                   style={[styles.chipText, role === option && styles.chipTextSelected]}
@@ -243,7 +271,13 @@ export const AddAccountScreen: React.FC = () => {
           {!isEditMode && (
             <>
               <Text style={styles.label}>{t('accounts.initialBalance')}</Text>
-              <AmountInput value={initialBalance} onChangeText={setInitialBalance} type="income" />
+              <AmountInput
+                value={initialBalance}
+                onChangeText={setInitialBalance}
+                type="income"
+                allowNegative
+                accessibilityLabel={t('accounts.initialBalance')}
+              />
             </>
           )}
         </ScrollView>
@@ -251,9 +285,10 @@ export const AddAccountScreen: React.FC = () => {
         {/* Save Button */}
         <View style={styles.footer}>
           <Pressable
-            style={[styles.saveButton, !canSave && styles.disabledButton]}
-            onPress={handleSave}
-            disabled={!canSave}
+            style={[styles.saveButton, (!canSave || locked) && styles.disabledButton]}
+            onPress={() => run(handleSave)}
+            disabled={!canSave || locked}
+            accessibilityRole="button"
           >
             <Text style={styles.saveButtonText}>{t('common.save')}</Text>
           </Pressable>

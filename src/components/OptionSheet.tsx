@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
+import { t } from '../locales/i18n';
 
 export interface OptionSheetOption<T extends string> {
   value: T;
@@ -60,7 +61,8 @@ export function OptionSheet<T extends string>({
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
-          accessibilityLabel="Cerrar"
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
         />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={styles.handle} />
@@ -77,6 +79,8 @@ export function OptionSheet<T extends string>({
                   pressed && styles.optionPressed,
                 ]}
                 onPress={() => handleSelect(option.value)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
               >
                 {option.icon && (
                   <Ionicons

@@ -1,11 +1,19 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  ScrollView,
+  ActivityIndicator,
+  Appearance,
+} from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootNavigator } from './src/navigation';
-import { useStore } from './src/store/useStore';
+import { useStore, onHydrationError } from './src/store/useStore';
 import { setLocale, t } from './src/locales/i18n';
 import { useThemeMode } from './src/theme/useTheme';
 import { lightTheme } from './src/theme/colors';
@@ -114,34 +122,77 @@ function AppContent() {
   );
 }
 
+type HydrationStatus = 'loading' | 'ready' | 'error';
+
+const useHydrationStatus = (): HydrationStatus => {
+  const [status, setStatus] = useState<HydrationStatus>(() =>
+    useStore.persist.hasHydrated() ? 'ready' : 'loading'
+  );
+  useEffect(() => {
+    if (useStore.persist.hasHydrated()) {
+      setStatus('ready');
+      return;
+    }
+    const offFinish = useStore.persist.onFinishHydration(() => setStatus('ready'));
+    const offError = onHydrationError(() => setStatus('error'));
+    return () => {
+      offFinish();
+      offError();
+    };
+  }, []);
+  return status;
+};
+
+const safeSyncDailyReminder = () => {
+  syncDailyReminder(useStore.getState().settings).catch((error) => {
+    console.warn('Spendiflow: could not sync daily reminder', error);
+  });
+};
+
 export default function App() {
   const settings = useStore((state) => state.settings);
+  const hydration = useHydrationStatus();
 
   useEffect(() => {
     setLocale(settings.language);
   }, [settings.language]);
 
-  // Sincroniza el recordatorio diario una única vez al arrancar la app, para
-  // que sobreviva a reinstalaciones del binario nativo (que en Android
-  // borran las notificaciones programadas). Si el store del persist aún no
-  // ha hidratado, esperamos a que termine para no sincronizar con los
-  // valores por defecto en lugar de los ajustes guardados del usuario.
+  // Aplica el tema elegido también a los componentes nativos (barra de
+  // pestañas, alertas, hojas de acciones, teclado): sin esto, con "Oscuro"
+  // en la app y el sistema en claro, la barra nativa seguiría clara.
   useEffect(() => {
-    if (useStore.persist.hasHydrated()) {
-      syncDailyReminder(useStore.getState().settings);
-      return;
-    }
-    const unsubscribe = useStore.persist.onFinishHydration((state) => {
-      syncDailyReminder(state.settings);
-    });
-    return unsubscribe;
-  }, []);
+    Appearance.setColorScheme(settings.theme === 'system' ? null : settings.theme);
+  }, [settings.theme]);
+
+  // Sincroniza el recordatorio diario una vez al arrancar, ya con los
+  // ajustes guardados: las reinstalaciones del binario en Android borran las
+  // notificaciones programadas. Los cambios posteriores (activar, hora,
+  // idioma, borrar datos, importar) los sincroniza la pantalla de Ajustes.
+  const didInitialSync = useRef(false);
+  useEffect(() => {
+    if (hydration !== 'ready' || didInitialSync.current) return;
+    didInitialSync.current = true;
+    safeSyncDailyReminder();
+  }, [hydration]);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ErrorBoundary>
-          <AppContent />
+          {hydration === 'ready' ? (
+            <AppContent />
+          ) : hydration === 'error' ? (
+            <View style={styles.container}>
+              <View style={styles.content}>
+                <Text style={styles.title}>{t('storageError.title')}</Text>
+                <Text style={styles.message}>{t('storageError.message')}</Text>
+              </View>
+            </View>
+          ) : (
+            <View style={[styles.container, styles.content]}>
+              <ActivityIndicator color={lightTheme.primary} />
+            </View>
+          )}
         </ErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>

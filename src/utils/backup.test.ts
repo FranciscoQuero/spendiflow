@@ -119,7 +119,7 @@ describe('validateBackup', () => {
     expect(result.data.data.recurringRules).toEqual([]);
     expect(result.data.data.plannedEvents).toEqual([]);
     expect(result.data.data.categories.length).toBeGreaterThan(0);
-    expect(result.data.data.settings.language).toBe('es');
+    expect(['es', 'en']).toContain(result.data.data.settings.language);
     expect(result.data.data.settings.currencySymbol).toBe('€');
   });
 
@@ -129,9 +129,18 @@ describe('validateBackup', () => {
       schemaVersion: 1,
       exportedAt: '2025-01-10T00:00:00.000Z',
       data: {
-        transactions: [{ id: 't1', type: 'expense', amount: 10 }],
+        transactions: [
+          { id: 't1', type: 'expense', amount: 10, date: '2025-01-05T12:00:00.000Z', month: 1, year: 2025 },
+        ],
         bankAccounts: [{ id: 'a1', name: 'Cuenta', bankName: 'BBVA', balanceHistory: [] }],
-        debts: [{ id: 'd1', creditorName: 'Banco', totalAmount: 100, payments: [{ id: 'p1', amount: 10 }] }],
+        debts: [
+          {
+            id: 'd1',
+            creditorName: 'Banco',
+            totalAmount: 100,
+            payments: [{ id: 'p1', amount: 10, date: '2025-01-05T12:00:00.000Z' }],
+          },
+        ],
       },
     });
 
@@ -142,5 +151,23 @@ describe('validateBackup', () => {
     expect(result.data.data.bankAccounts[0].role).toBe('personal');
     expect(result.data.data.debts[0].direction).toBe('iOwe');
     expect(result.data.data.debts[0].payments[0].kind).toBe('installment');
+  });
+
+  it('rejects a backup with a malformed item instead of importing it', () => {
+    const result = validateBackup({
+      app: 'spendiflow',
+      schemaVersion: 1,
+      data: { transactions: [{ id: 't1', type: 'expense', amount: 10 }] },
+    });
+    expect(result).toEqual({ ok: false, error: 'invalidItem:transactions' });
+  });
+
+  it('rejects a category without a subcategories array', () => {
+    const result = validateBackup({
+      app: 'spendiflow',
+      schemaVersion: 1,
+      data: { categories: [{ id: 'c1', name: 'X' }] },
+    });
+    expect(result.ok).toBe(false);
   });
 });

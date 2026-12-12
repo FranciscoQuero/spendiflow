@@ -8,6 +8,7 @@ import {
   TransactionScope,
 } from '../types';
 import { getPeriodRange } from '../utils/periods';
+import { toLocalDateKey } from '../utils/formatters';
 
 /**
  * Calcula el resumen de un período a partir de una lista de transacciones ya
@@ -18,7 +19,7 @@ export const computePeriodSummary = (
   transactions: Transaction[],
   categories: Category[]
 ): PeriodSummary => {
-  const relevant = transactions.filter((t) => t.type !== 'transfer');
+  const relevant = transactions.filter((t) => t.type !== 'transfer' && !t.isAdjustment);
 
   const expenses = relevant.filter((t) => t.type === 'expense');
   const incomes = relevant.filter((t) => t.type === 'income');
@@ -38,7 +39,8 @@ export const computePeriodSummary = (
       const category = categories.find((c) => c.id === categoryId);
       return {
         categoryId,
-        categoryName: category?.name || categoryId,
+        categoryName: category?.name ?? '',
+        categoryNameEn: category?.nameEn || category?.name || '',
         total,
         percentage: totalExpenses > 0 ? (total / totalExpenses) * 100 : 0,
         color: category?.color || '#6B7280',
@@ -70,7 +72,8 @@ export const computeDailyTotals = (
   const filtered = transactions.filter((t) => t.type === type);
 
   const dailyTotals = filtered.reduce((acc, t) => {
-    const dateKey = t.date.split('T')[0];
+    // Día local del usuario (no UTC): un gasto a las 00:30 cuenta para ese día.
+    const dateKey = toLocalDateKey(t.date);
     acc[dateKey] = (acc[dateKey] || 0) + t.amount;
     return acc;
   }, {} as Record<string, number>);

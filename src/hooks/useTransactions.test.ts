@@ -106,3 +106,19 @@ describe('computeDailyTotals', () => {
     expect(computeDailyTotals([], 'expense')).toEqual([]);
   });
 });
+
+describe('computePeriodSummary with reconciliation adjustments', () => {
+  it('ignores adjustments in expense and income totals', () => {
+    const base = { scope: 'personal', concept: '', date: '2026-03-10T12:00:00.000Z', month: 3, year: 2026, createdAt: '' };
+    const summary = computePeriodSummary(
+      ([
+        { ...base, id: '1', type: 'expense', amount: 50, categoryId: 'comida' },
+        { ...base, id: '2', type: 'expense', amount: 30, isAdjustment: true },
+        { ...base, id: '3', type: 'income', amount: 20, isAdjustment: true },
+      ] as unknown) as Transaction[],
+      []
+    );
+    expect(summary.totalExpenses).toBe(50);
+    expect(summary.totalIncome).toBe(0);
+  });
+});

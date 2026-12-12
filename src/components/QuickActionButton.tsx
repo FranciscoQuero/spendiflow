@@ -32,9 +32,21 @@ export const QuickActionButton: React.FC<QuickActionButtonProps> = ({
         style,
       ]}
       onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
     >
       <Ionicons name={icon} size={24} color="white" />
-      <Text style={styles.label}>{label}</Text>
+      {/* Sin partir palabras: como mucho 2 líneas y, si no cabe, reduce la fuente. */}
+      <Text
+        style={styles.label}
+        numberOfLines={2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        textBreakStrategy="simple"
+        lineBreakStrategyIOS="standard"
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 };
@@ -45,8 +57,8 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 6,
     borderRadius: 16,
     minHeight: 80,
   },
@@ -56,9 +68,10 @@ const styles = StyleSheet.create({
   },
   label: {
     color: 'white',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     marginTop: 8,
+    alignSelf: 'stretch',
     textAlign: 'center',
   },
 });

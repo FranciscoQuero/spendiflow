@@ -13,7 +13,12 @@ import { useStore } from '../store/useStore';
 import { getDueRecurrences } from '../hooks/useAccounts';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDate,
+  localeForLanguage,
+  startOfLocalDay,
+} from '../utils/formatters';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { RecurringRule, TransactionType } from '../types';
@@ -46,7 +51,7 @@ export const RecurringListScreen: React.FC = () => {
   const confirmRecurrence = useStore((state) => state.confirmRecurrence);
   const skipRecurrence = useStore((state) => state.skipRecurrence);
   const settings = useStore((state) => state.settings);
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
 
   const dueRuleIds = useMemo(() => {
     const due = getDueRecurrences(recurringRules, new Date().toISOString());
@@ -83,6 +88,10 @@ export const RecurringListScreen: React.FC = () => {
 
   const renderItem = ({ item }: { item: RecurringRule }) => {
     const isDue = dueRuleIds.has(item.id);
+    // "Vencida" solo si el día de vencimiento es anterior a hoy (día local);
+    // si vence hoy se muestra "Hoy" pero se ofrecen igualmente las acciones.
+    const isOverdue =
+      isDue && startOfLocalDay(item.nextDueDate).getTime() < startOfLocalDay().getTime();
     const meta = getTypeMeta(theme, item.template.type);
 
     return (
@@ -110,6 +119,7 @@ export const RecurringListScreen: React.FC = () => {
             <Switch
               value={item.active}
               onValueChange={(value) => handleToggleActive(item.id, value)}
+              accessibilityLabel={t('recurring.active')}
               trackColor={{ false: theme.border, true: theme.primaryLight }}
               thumbColor={item.active ? theme.primary : '#f4f3f4'}
             />
@@ -118,7 +128,11 @@ export const RecurringListScreen: React.FC = () => {
 
         {isDue && (
           <View style={styles.dueRow}>
-            <Badge icon="alert-circle" label={t('recurring.overdue')} color={theme.warning} />
+            {isOverdue ? (
+              <Badge icon="alert-circle" label={t('recurring.overdue')} color={theme.warning} />
+            ) : (
+              <Badge icon="today-outline" label={t('common.today')} color={theme.primary} />
+            )}
             <RecurrenceActions
               onConfirm={() => confirmRecurrence(item.id)}
               onSkip={() => skipRecurrence(item.id)}
@@ -137,6 +151,7 @@ export const RecurringListScreen: React.FC = () => {
       <Pressable
         style={styles.emptyButton}
         onPress={() => navigation.navigate('AddRecurring', undefined)}
+        accessibilityRole="button"
       >
         <Text style={styles.emptyButtonText}>{t('recurring.createButton')}</Text>
       </Pressable>
@@ -146,7 +161,13 @@ export const RecurringListScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('recurring.title')}</Text>
@@ -167,6 +188,8 @@ export const RecurringListScreen: React.FC = () => {
         <Pressable
           style={styles.fab}
           onPress={() => navigation.navigate('AddRecurring', undefined)}
+          accessibilityRole="button"
+          accessibilityLabel={t('recurring.createButton')}
         >
           <Ionicons name="add" size={28} color="white" />
         </Pressable>

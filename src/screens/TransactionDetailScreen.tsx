@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
@@ -48,7 +49,12 @@ export const TransactionDetailScreen: React.FC = () => {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+        >
             <Ionicons name="arrow-back" size={24} color={theme.text} />
           </Pressable>
         </View>
@@ -63,13 +69,21 @@ export const TransactionDetailScreen: React.FC = () => {
   const isTransfer = transaction.type === 'transfer';
 
   const handleDelete = () => {
-    // Sin Alert de confirmación: se borra directamente y se deja la
-    // transacción en el buzón de deshacer para que TransactionsScreen
-    // muestre su snackbar de "Deshacer" al recuperar el foco (ver
-    // comentario junto a `setPendingTransactionUndo`).
-    setPendingTransactionUndo(transaction);
-    deleteTransaction(id);
-    navigation.goBack();
+    // Confirmación destructiva y, además, se deja la transacción en el buzón
+    // de deshacer para que TransactionsScreen muestre su snackbar de
+    // "Deshacer" al recuperar el foco (ver `setPendingTransactionUndo`).
+    Alert.alert(t('transactions.deleteTitle'), t('transactions.deleteConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.delete'),
+        style: 'destructive',
+        onPress: () => {
+          setPendingTransactionUndo(transaction);
+          deleteTransaction(id);
+          navigation.goBack();
+        },
+      },
+    ]);
   };
 
   const handleEdit = () => {
@@ -115,7 +129,12 @@ export const TransactionDetailScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{headerTitle}</Text>
@@ -123,14 +142,25 @@ export const TransactionDetailScreen: React.FC = () => {
           <Pressable
             onPress={handleDuplicate}
             style={styles.backButton}
+            accessibilityRole="button"
             accessibilityLabel={t('transactions.duplicate')}
           >
             <Ionicons name="copy-outline" size={22} color={theme.text} />
           </Pressable>
-          <Pressable onPress={handleEdit} style={styles.backButton}>
+          <Pressable
+            onPress={handleEdit}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.edit')}
+          >
             <Ionicons name="pencil-outline" size={22} color={theme.text} />
           </Pressable>
-          <Pressable onPress={handleDelete} style={styles.backButton}>
+          <Pressable
+            onPress={handleDelete}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.delete')}
+          >
             <Ionicons name="trash-outline" size={22} color={theme.expense} />
           </Pressable>
         </View>

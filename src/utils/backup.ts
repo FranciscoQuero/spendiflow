@@ -71,6 +71,56 @@ export const createBackupFile = (data: BackupData): BackupFile => ({
   data,
 });
 
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isDate = (v: unknown): boolean => typeof v === 'string' && !isNaN(new Date(v).getTime());
+const optNum = (v: unknown) => v === undefined || v === null || isNum(v);
+const datedAmounts = (v: unknown, key: 'amount' | 'value') =>
+  v === undefined ||
+  (Array.isArray(v) && v.every((e) => isObj(e) && isStr(e.id) && isNum(e[key]) && isDate(e.date)));
+
+/**
+ * Comprobación mínima de cada elemento: lo justo para que las pantallas no
+ * fallen al leerlo (ids, importes finitos, fechas válidas, arrays anidados).
+ * Los campos ausentes que `migrate` sabe rellenar se toleran.
+ */
+const ITEM_VALIDATORS: Record<string, (item: Record<string, unknown>) => boolean> = {
+  transactions: (t) =>
+    isStr(t.id) &&
+    ['expense', 'income', 'transfer'].includes(t.type as string) &&
+    isNum(t.amount) &&
+    isDate(t.date) &&
+    isNum(t.month) &&
+    isNum(t.year),
+  categories: (c) =>
+    isStr(c.id) &&
+    typeof c.name === 'string' &&
+    Array.isArray(c.subcategories) &&
+    (c.subcategories as unknown[]).every((s) => isObj(s) && isStr(s.id)),
+  bankAccounts: (a) =>
+    isStr(a.id) && typeof a.name === 'string' && datedAmounts(a.balanceHistory, 'amount'),
+  investments: (i) =>
+    isStr(i.id) &&
+    typeof i.name === 'string' &&
+    datedAmounts(i.contributions ?? [], 'amount') &&
+    datedAmounts(i.valueHistory, 'value') &&
+    optNum(i.currentValue),
+  debts: (d) =>
+    isStr(d.id) && isNum(d.totalAmount) && datedAmounts(d.payments ?? [], 'amount'),
+  provisions: (p) =>
+    isStr(p.id) && isStr(p.accountId) && datedAmounts(p.entries ?? [], 'amount'),
+  recurringRules: (r) =>
+    isStr(r.id) &&
+    isDate(r.nextDueDate) &&
+    ['weekly', 'monthly', 'quarterly', 'yearly'].includes(r.frequency as string) &&
+    isObj(r.template) &&
+    isNum(r.template.amount),
+  plannedEvents: (e) => isStr(e.id) && isDate(e.date) && optNum(e.estimatedAmount),
+  categoryBudgets: (b) => isStr(b.id) && isStr(b.categoryId) && isNum(b.amount),
+};
+
 export type ValidateBackupResult =
   | { ok: true; data: BackupFile }
   | { ok: false; error: string };
@@ -113,6 +163,15 @@ export const validateBackup = (raw: unknown): ValidateBackupResult => {
     const value = data[field];
     if (value !== undefined && !Array.isArray(value)) {
       return { ok: false, error: `invalidCollection:${field}` };
+    }
+  }
+
+  for (const field of COLLECTION_FIELDS) {
+    const value = data[field] as unknown[] | undefined;
+    const validate = ITEM_VALIDATORS[field];
+    if (!value || !validate) continue;
+    if (!value.every((item) => isObj(item) && validate(item))) {
+      return { ok: false, error: `invalidItem:${field}` };
     }
   }
 

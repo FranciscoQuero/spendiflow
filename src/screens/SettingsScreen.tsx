@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Switch,
   Platform,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -35,6 +36,17 @@ import {
   summarizeBackup,
 } from '../utils/backup';
 import { formatReminderTime, syncDailyReminder } from '../utils/reminders';
+import { PRIVACY_POLICY_URL, SUPPORT_EMAIL } from '../config/links';
+
+/** Reprograma el recordatorio sin dejar promesas rechazadas sin manejar. */
+const resyncReminder = async () => {
+  try {
+    return await syncDailyReminder(useStore.getState().settings);
+  } catch (error) {
+    console.warn('Spendiflow: could not sync daily reminder', error);
+    return { status: 'error' as const };
+  }
+};
 
 const DEFAULT_REMINDER_HOUR = 21;
 const DEFAULT_REMINDER_MINUTE = 30;
@@ -82,6 +94,8 @@ export const SettingsScreen: React.FC = () => {
   const handleLanguageChange = (language: 'es' | 'en') => {
     updateSettings({ language });
     setLocale(language);
+    // El texto de la notificación se fija al programarla: hay que reprogramarla.
+    resyncReminder();
     // No hace falta forceUpdate: este componente ya está suscrito a
     // `state.settings` vía useStore, así que updateSettings provoca su
     // propio re-render (nueva referencia de `settings`).
@@ -112,19 +126,18 @@ export const SettingsScreen: React.FC = () => {
 
     if (!value) {
       setShowReminderTimePicker(false);
-      await syncDailyReminder(useStore.getState().settings);
+      await resyncReminder();
       return;
     }
 
     setIsSyncingReminder(true);
     try {
-      const result = await syncDailyReminder(useStore.getState().settings);
-      if (result.status === 'permission-denied') {
+      const result = await resyncReminder();
+      if (result.status !== 'scheduled') {
         updateSettings({ dailyReminder: { ...nextReminder, enabled: false } });
-        Alert.alert(
-          t('settings.dailyReminderPermissionTitle'),
-          t('settings.dailyReminderPermissionMessage')
-        );
+      }
+      if (result.status === 'permission-denied') {
+        showPermissionDeniedAlert();
       }
     } finally {
       setIsSyncingReminder(false);
@@ -146,7 +159,35 @@ export const SettingsScreen: React.FC = () => {
       minute: selectedDate.getMinutes(),
     };
     updateSettings({ dailyReminder: nextReminder });
-    await syncDailyReminder(useStore.getState().settings);
+    const result = await resyncReminder();
+    if (result.status === 'permission-denied') {
+      updateSettings({ dailyReminder: { ...nextReminder, enabled: false } });
+      showPermissionDeniedAlert();
+    }
+  };
+
+  const showPermissionDeniedAlert = () => {
+    Alert.alert(
+      t('settings.dailyReminderPermissionTitle'),
+      t('settings.dailyReminderPermissionMessage'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.openSettings'), onPress: () => Linking.openSettings() },
+      ]
+    );
+  };
+
+  const openPrivacyPolicy = () => {
+    Linking.openURL(PRIVACY_POLICY_URL).catch(() => {
+      Alert.alert(t('settings.privacyPolicy'), PRIVACY_POLICY_URL);
+    });
+  };
+
+  const contactSupport = () => {
+    const subject = encodeURIComponent(`Spendiflow v${appVersion}`);
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subject}`).catch(() => {
+      Alert.alert(t('settings.contactSupport'), SUPPORT_EMAIL);
+    });
   };
 
   const handleResetData = () => {
@@ -160,6 +201,9 @@ export const SettingsScreen: React.FC = () => {
           style: 'destructive',
           onPress: () => {
             resetAllData();
+            setLocale(useStore.getState().settings.language);
+            // Cancela el recordatorio diario si estaba activo.
+            resyncReminder();
             Alert.alert(t('common.success'), t('settings.dataDeletedMessage'));
           },
         },
@@ -229,6 +273,7 @@ export const SettingsScreen: React.FC = () => {
               settings: data.settings,
             });
             setLocale(data.settings.language);
+            resyncReminder();
 
             const summary = summarizeBackup(data);
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -287,6 +332,9 @@ export const SettingsScreen: React.FC = () => {
       style={({ pressed }) => [styles.settingRow, pressed && styles.pressed]}
       onPress={onPress}
       disabled={!onPress || disabled}
+      accessibilityRole={onPress ? 'button' : 'text'}
+      accessibilityLabel={value ? `${label}, ${value}` : label}
+      accessibilityState={{ disabled: !onPress || disabled, busy: loading }}
     >
       <View style={styles.settingLeft}>
         <Ionicons
@@ -608,6 +656,18 @@ export const SettingsScreen: React.FC = () => {
             label={t('app.name')}
             value={`v${appVersion}`}
             showChevron={false}
+          />
+          <View style={styles.divider} />
+          <SettingRow
+            icon="shield-checkmark-outline"
+            label={t('settings.privacyPolicy')}
+            onPress={openPrivacyPolicy}
+          />
+          <View style={styles.divider} />
+          <SettingRow
+            icon="mail-outline"
+            label={t('settings.contactSupport')}
+            onPress={contactSupport}
           />
         </Card>
 

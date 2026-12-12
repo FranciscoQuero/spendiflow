@@ -99,7 +99,11 @@ export const getDueRecurrences = (
   rules: RecurringRule[],
   asOfDate: string
 ): RecurringRule[] => {
-  const asOfTime = new Date(asOfDate).getTime();
+  // Una regla vence durante todo su día (local), no a la hora exacta en que
+  // se creó: se compara con el final del día de `asOfDate`.
+  const endOfDay = new Date(asOfDate);
+  endOfDay.setHours(23, 59, 59, 999);
+  const asOfTime = endOfDay.getTime();
   return rules.filter((r) => r.active && new Date(r.nextDueDate).getTime() <= asOfTime);
 };
 

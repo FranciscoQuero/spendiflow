@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,10 @@ import {
   Pressable,
   ScrollView,
   TextInput,
+  Alert,
+  ActionSheetIOS,
+  Platform,
+  findNodeHandle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -15,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { TransactionItem } from '../components/TransactionItem';
 import { TintedIcon } from '../components/TintedIcon';
 import { Snackbar, consumePendingTransactionUndo } from '../components/Snackbar';
+import { OptionSheet } from '../components/OptionSheet';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
@@ -26,11 +31,24 @@ import { filterTransactions } from '../utils/search';
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type FilterType = 'all' | 'expenses' | 'incomes' | 'transfers';
 
+// iOS: botón "+" en la cabecera con hoja de acciones nativa (patrón de las
+// guías de Apple). Android: un único FAB de Material 3 abajo a la derecha.
+const IS_IOS = Platform.OS === 'ios';
+const FAB_BOTTOM = 20;
+const FAB_SIZE = 56;
+// Margen inferior de la lista: deja ver la última fila por encima del FAB
+// (Android) o de la barra de pestañas flotante (iOS).
+const LIST_BOTTOM_PADDING = IS_IOS ? 120 : FAB_BOTTOM + FAB_SIZE + 24;
+
+type NewTransactionType = 'expense' | 'income' | 'transfer';
+
 export const TransactionsScreen: React.FC = () => {
   const theme = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
 
   const navigation = useNavigation<NavigationProp>();
+  const [showAddSheet, setShowAddSheet] = useState(false);
+  const addButtonRef = useRef<View>(null);
   const transactions = useStore((state) => state.transactions);
   const deleteTransaction = useStore((state) => state.deleteTransaction);
   const restoreTransaction = useStore((state) => state.restoreTransaction);
@@ -83,8 +101,21 @@ export const TransactionsScreen: React.FC = () => {
   const isSearching = searchQuery.trim().length > 0;
 
   const handleDelete = (transaction: Transaction) => {
-    deleteTransaction(transaction.id);
-    showUndoSnackbar(transaction);
+    Alert.alert(
+      t('transactions.deleteTitle'),
+      t('transactions.deleteConfirm'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => {
+            deleteTransaction(transaction.id);
+            showUndoSnackbar(transaction);
+          },
+        },
+      ]
+    );
   };
 
   const handleUndo = () => {
@@ -133,6 +164,8 @@ export const TransactionsScreen: React.FC = () => {
     <Pressable
       style={[styles.filterButton, filter === type && styles.filterButtonActive]}
       onPress={() => setFilter(type)}
+      accessibilityRole="button"
+      accessibilityState={{ selected: filter === type }}
     >
       <Text
         style={[
@@ -145,12 +178,47 @@ export const TransactionsScreen: React.FC = () => {
     </Pressable>
   );
 
+  const openAddMenu = () => {
+    const types: NewTransactionType[] = ['expense', 'income', 'transfer'];
+    const labels = [
+      t('addTransaction.addExpense'),
+      t('addTransaction.addIncome'),
+      t('addTransaction.addTransfer'),
+    ];
+    if (IS_IOS) {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...labels, t('common.cancel')],
+          cancelButtonIndex: labels.length,
+          anchor: findNodeHandle(addButtonRef.current) ?? undefined,
+        },
+        (index) => {
+          if (index < types.length) navigation.navigate('AddTransaction', { type: types[index] });
+        }
+      );
+    } else {
+      setShowAddSheet(true);
+    }
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <View style={styles.container}>
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, styles.headerRow]}>
           <Text style={styles.title}>{t('transactions.title')}</Text>
+          {IS_IOS && (
+            <Pressable
+              ref={addButtonRef}
+              onPress={openAddMenu}
+              style={({ pressed }) => [styles.headerAddButton, pressed && { opacity: 0.6 }]}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.add')}
+            >
+              <Ionicons name="add" size={26} color={theme.primary} />
+            </Pressable>
+          )}
         </View>
 
         {/* Search Bar */}
@@ -171,6 +239,8 @@ export const TransactionsScreen: React.FC = () => {
                 onPress={() => setSearchQuery('')}
                 hitSlop={8}
                 style={styles.searchClear}
+                accessibilityRole="button"
+                accessibilityLabel={t('transactions.clearSearch')}
               >
                 <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
               </Pressable>
@@ -204,27 +274,31 @@ export const TransactionsScreen: React.FC = () => {
           keyboardShouldPersistTaps="handled"
         />
 
-        {/* FAB */}
-        <View style={styles.fabContainer}>
+        {/* Android: FAB único de Material 3 */}
+        {!IS_IOS && (
           <Pressable
-            style={[styles.fab, styles.fabIncome]}
-            onPress={() => navigation.navigate('AddTransaction', { type: 'income' })}
+            style={({ pressed }) => [styles.fab, pressed && { opacity: 0.85 }]}
+            onPress={openAddMenu}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.add')}
           >
-            <Ionicons name="add" size={24} color="white" />
+            <Ionicons name="add" size={28} color="white" />
           </Pressable>
-          <Pressable
-            style={[styles.fab, styles.fabExpense]}
-            onPress={() => navigation.navigate('AddTransaction', { type: 'expense' })}
-          >
-            <Ionicons name="remove" size={24} color="white" />
-          </Pressable>
-          <Pressable
-            style={[styles.fab, styles.fabTransfer]}
-            onPress={() => navigation.navigate('AddTransaction', { type: 'transfer' })}
-          >
-            <Ionicons name="swap-horizontal" size={22} color="white" />
-          </Pressable>
-        </View>
+        )}
+        <OptionSheet<NewTransactionType>
+          visible={showAddSheet}
+          onClose={() => setShowAddSheet(false)}
+          options={[
+            { value: 'expense', label: t('addTransaction.addExpense'), icon: 'remove-circle-outline' },
+            { value: 'income', label: t('addTransaction.addIncome'), icon: 'add-circle-outline' },
+            { value: 'transfer', label: t('addTransaction.addTransfer'), icon: 'swap-horizontal' },
+          ]}
+          selectedValue={'' as NewTransactionType}
+          onSelect={(type) => {
+            setShowAddSheet(false);
+            navigation.navigate('AddTransaction', { type });
+          }}
+        />
 
         <Snackbar
           key={snackbarKey}
@@ -318,7 +392,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 20,
-    paddingBottom: 100,
+    paddingBottom: LIST_BOTTOM_PADDING,
     flexGrow: 1,
   },
   separator: {
@@ -345,34 +419,31 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     color: theme.textSecondary,
     textAlign: 'center',
   },
-  fabContainer: {
-    position: 'absolute',
-    bottom: 90,
-    right: 20,
-    gap: 12,
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerAddButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
   },
   fab: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    position: 'absolute',
+    bottom: FAB_BOTTOM,
+    right: 20,
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  fabExpense: {
-    backgroundColor: theme.expense,
-  },
-  fabIncome: {
-    backgroundColor: theme.income,
-  },
-  fabTransfer: {
     backgroundColor: theme.primary,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    elevation: 6,
   },
 });

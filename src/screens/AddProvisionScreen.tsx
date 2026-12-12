@@ -16,7 +16,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { colors, Theme } from '../theme/colors';
-import { parseNumber } from '../utils/formatters';
+import { parseAmount } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 
@@ -71,6 +72,7 @@ export const AddProvisionScreen: React.FC = () => {
   const [icon, setIcon] = useState<string>(ICON_OPTIONS[0]);
   const [color, setColor] = useState<string>(COLOR_OPTIONS[0]);
   const [targetAmount, setTargetAmount] = useState('');
+  const { run, locked } = useSubmitLock();
 
   const preselectedAccount = preselectedAccountId
     ? bankAccounts.find((a) => a.id === preselectedAccountId)
@@ -79,11 +81,17 @@ export const AddProvisionScreen: React.FC = () => {
   const handleSave = () => {
     if (!name.trim()) {
       Alert.alert(t('common.error'), t('provisions.pleaseEnterName'));
-      return;
+      return false;
     }
     if (!accountId) {
       Alert.alert(t('common.error'), t('provisions.pleaseSelectAccount'));
-      return;
+      return false;
+    }
+
+    const parsedTarget = targetAmount.trim() ? parseAmount(targetAmount) : undefined;
+    if (parsedTarget !== undefined && (!Number.isFinite(parsedTarget) || parsedTarget <= 0)) {
+      Alert.alert(t('common.error'), t('provisions.invalidTarget'));
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -93,19 +101,25 @@ export const AddProvisionScreen: React.FC = () => {
       name: name.trim(),
       icon,
       color,
-      targetAmount: targetAmount.trim() ? parseNumber(targetAmount) : undefined,
+      targetAmount: parsedTarget,
       archived: false,
     });
 
     navigation.goBack();
   };
 
-  const canSave = name.trim() && accountId;
+  const canSave = !!name.trim() && !!accountId;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.closeButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+          hitSlop={4}
+        >
           <Ionicons name="close" size={28} color={theme.text} />
         </Pressable>
         <Text style={styles.title}>{t('provisions.addProvision')}</Text>
@@ -164,9 +178,12 @@ export const AddProvisionScreen: React.FC = () => {
         {/* Icon */}
         <Text style={styles.label}>{t('provisions.icon')}</Text>
         <View style={styles.iconGrid}>
-          {ICON_OPTIONS.map((iconName) => (
+          {ICON_OPTIONS.map((iconName, index) => (
             <Pressable
               key={iconName}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('provisions.icon')} ${index + 1}`}
+              accessibilityState={{ selected: icon === iconName }}
               style={[
                 styles.iconSwatch,
                 icon === iconName && { borderColor: color, backgroundColor: color + '22' },
@@ -188,9 +205,13 @@ export const AddProvisionScreen: React.FC = () => {
         {/* Color */}
         <Text style={styles.label}>{t('provisions.color')}</Text>
         <View style={styles.colorGrid}>
-          {COLOR_OPTIONS.map((colorOption) => (
+          {COLOR_OPTIONS.map((colorOption, index) => (
             <Pressable
               key={colorOption}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('provisions.color')} ${index + 1}`}
+              accessibilityState={{ selected: color === colorOption }}
+              hitSlop={4}
               style={[
                 styles.colorSwatch,
                 { backgroundColor: colorOption },
@@ -222,9 +243,11 @@ export const AddProvisionScreen: React.FC = () => {
 
       <View style={styles.footer}>
         <Pressable
-          style={[styles.saveButton, !canSave && styles.disabledButton]}
-          onPress={handleSave}
-          disabled={!canSave}
+          style={[styles.saveButton, (!canSave || locked) && styles.disabledButton]}
+          onPress={() => run(handleSave)}
+          disabled={!canSave || locked}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSave || locked }}
         >
           <Text style={styles.saveButtonText}>{t('common.save')}</Text>
         </Pressable>

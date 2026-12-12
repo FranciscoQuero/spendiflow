@@ -30,20 +30,22 @@ Spendiflow es una app móvil de control de gastos personales y familiares constr
 
 ## Cómo arrancar
 
+La barra de pestañas es nativa (`react-native-bottom-tabs`), así que la app ya no funciona en Expo Go: hay que compilarla.
+
 ```bash
 npm install
-npx expo start
+npx expo run:ios       # compila y abre en el simulador de iOS (requiere Xcode)
+npx expo run:android   # compila y abre en el emulador de Android (requiere Android Studio y Java)
 ```
 
-Desde el menú de Expo puedes abrir la app en un emulador/simulador (iOS/Android) o en un dispositivo físico con Expo Go, escaneando el código QR.
-
-Otros comandos disponibles:
+## Publicar
 
 ```bash
-npx expo start --ios       # abre directamente el simulador de iOS
-npx expo start --android   # abre directamente el emulador de Android
-npx expo start --web       # abre la versión web
+eas build -p ios --profile production --auto-submit   # build y envío a TestFlight
+eas build -p android --profile production             # AAB para Google Play
 ```
+
+La política de privacidad está en `docs/privacy.html` y se publica con GitHub Pages en https://franciscoquero.github.io/spendiflow/privacy.html (la misma URL que hay que poner en App Store Connect y en Play Console).
 
 ## Cómo testear
 

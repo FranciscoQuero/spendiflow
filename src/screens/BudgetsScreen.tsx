@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -19,11 +19,18 @@ import {
 } from '../utils/budget';
 import { useTheme } from '../theme/useTheme';
 import { Theme, hexToRgba } from '../theme/colors';
-import { formatCurrency, parseNumber } from '../utils/formatters';
+import { formatCurrency, parseAmount, formatAmountForInput } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 
 /** Valor centinela del OptionSheet de subcategoría para "toda la categoría" (subcategoryId undefined). */
 const ALL_SUBCATEGORIES = '__all__';
+
+/**
+ * Espera antes de abrir un Modal justo después de cerrar otro: en iOS, abrir
+ * un Modal en el mismo tick en que se está cerrando el anterior lo descarta.
+ */
+const MODAL_TRANSITION_MS = 350;
 
 export const BudgetsScreen: React.FC = () => {
   const theme = useTheme();
@@ -37,6 +44,21 @@ export const BudgetsScreen: React.FC = () => {
   const addCategoryBudget = useStore((state) => state.addCategoryBudget);
   const deleteCategoryBudget = useStore((state) => state.deleteCategoryBudget);
   const { transactions, getPeriodSummary } = useTransactions();
+  const globalLock = useSubmitLock();
+  const amountLock = useSubmitLock();
+
+  // Temporizador para encadenar modales (OptionSheet → subcategoría → importe).
+  const chainTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (chainTimerRef.current) clearTimeout(chainTimerRef.current);
+    },
+    []
+  );
+  const openAfterDismiss = (open: () => void) => {
+    if (chainTimerRef.current) clearTimeout(chainTimerRef.current);
+    chainTimerRef.current = setTimeout(open, MODAL_TRANSITION_MS);
+  };
 
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
   const isEs = settings.language === 'es';
@@ -92,9 +114,10 @@ export const BudgetsScreen: React.FC = () => {
   const openGlobalModal = () => {
     setGlobalInput(
       settings.monthlyBudget && settings.monthlyBudget > 0
-        ? String(settings.monthlyBudget).replace('.', ',')
+        ? formatAmountForInput(settings.monthlyBudget, settings.language)
         : ''
     );
+    globalLock.release();
     setShowGlobalModal(true);
   };
   const closeGlobalModal = () => {
@@ -106,15 +129,16 @@ export const BudgetsScreen: React.FC = () => {
     if (trimmed === '') {
       updateSettings({ monthlyBudget: undefined });
       closeGlobalModal();
-      return;
+      return true;
     }
-    const parsed = parseNumber(trimmed);
-    if (parsed <= 0) {
+    const parsed = parseAmount(trimmed);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
     updateSettings({ monthlyBudget: parsed });
     closeGlobalModal();
+    return true;
   };
   const handleRemoveGlobal = () => {
     updateSettings({ monthlyBudget: undefined });
@@ -153,7 +177,8 @@ export const BudgetsScreen: React.FC = () => {
     );
     setPendingCategoryId(categoryId);
     setPendingSubcategoryId(subcategoryId);
-    setAmountInput(existing ? String(existing.amount).replace('.', ',') : '');
+    setAmountInput(existing ? formatAmountForInput(existing.amount, settings.language) : '');
+    amountLock.release();
     setShowAmountModal(true);
   };
 
@@ -165,18 +190,20 @@ export const BudgetsScreen: React.FC = () => {
 
   const handleSelectCategory = (categoryId: string) => {
     const category = expenseCategories.find((c) => c.id === categoryId);
+    // El OptionSheet se está cerrando: abrimos el siguiente modal tras su cierre.
     if (category && category.subcategories.length > 0) {
       setPendingCategoryId(categoryId);
-      setShowSubcategoryPicker(true);
+      openAfterDismiss(() => setShowSubcategoryPicker(true));
     } else {
-      openAmountModal(categoryId, undefined);
+      openAfterDismiss(() => openAmountModal(categoryId, undefined));
     }
   };
 
   const handleSelectSubcategory = (value: string) => {
     if (!pendingCategoryId) return;
     const subcategoryId = value === ALL_SUBCATEGORIES ? undefined : value;
-    openAmountModal(pendingCategoryId, subcategoryId);
+    const categoryId = pendingCategoryId;
+    openAfterDismiss(() => openAmountModal(categoryId, subcategoryId));
   };
 
   const openEditBudget = (line: BudgetLine) => {
@@ -191,11 +218,11 @@ export const BudgetsScreen: React.FC = () => {
   };
 
   const handleSaveBudgetAmount = () => {
-    if (!pendingCategoryId) return;
-    const parsed = parseNumber(amountInput.trim());
-    if (parsed <= 0) {
+    if (!pendingCategoryId) return false;
+    const parsed = parseAmount(amountInput.trim());
+    if (!Number.isFinite(parsed) || parsed <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     addCategoryBudget({
@@ -204,6 +231,7 @@ export const BudgetsScreen: React.FC = () => {
       amount: parsed,
     });
     closeAmountModal();
+    return true;
   };
 
   const lineDisplayName = (line: BudgetLine): string => {
@@ -243,7 +271,12 @@ export const BudgetsScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('budgets.title')}</Text>
@@ -256,7 +289,12 @@ export const BudgetsScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Global budget */}
-        <Card pressable onPress={openGlobalModal} style={styles.globalCard}>
+        <Card
+          pressable
+          onPress={openGlobalModal}
+          style={styles.globalCard}
+          accessibilityRole="button"
+        >
           <View style={styles.globalHeader}>
             <Text style={styles.globalLabel}>{t('budgets.globalBudget')}</Text>
             <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
@@ -352,6 +390,7 @@ export const BudgetsScreen: React.FC = () => {
                 onPress={() => openEditBudget(line)}
                 onLongPress={() => handleDeleteBudget(line)}
                 style={styles.budgetCard}
+                accessibilityRole="button"
               >
                 <View style={styles.budgetRow}>
                   <TintedIcon
@@ -373,6 +412,8 @@ export const BudgetsScreen: React.FC = () => {
                     hitSlop={8}
                     onPress={() => handleDeleteBudget(line)}
                     style={styles.deleteButton}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('common.delete')}
                   >
                     <Ionicons name="trash-outline" size={18} color={theme.textSecondary} />
                   </Pressable>
@@ -393,7 +434,7 @@ export const BudgetsScreen: React.FC = () => {
             <TintedIcon name="pie-chart-outline" color={theme.textSecondary} size={80} iconSize={36} />
             <Text style={styles.emptyTitle}>{t('budgets.emptyTitle')}</Text>
             <Text style={styles.emptyDescription}>{t('budgets.emptyDescription')}</Text>
-            <Pressable style={styles.emptyButton} onPress={startAddFlow}>
+            <Pressable style={styles.emptyButton} onPress={startAddFlow} accessibilityRole="button">
               <Text style={styles.emptyButtonText}>{t('budgets.createButton')}</Text>
             </Pressable>
           </View>
@@ -401,21 +442,36 @@ export const BudgetsScreen: React.FC = () => {
       </ScrollView>
 
       {sortedLines.length > 0 && (
-        <Pressable style={styles.fab} onPress={startAddFlow}>
+        <Pressable
+          style={styles.fab}
+          onPress={startAddFlow}
+          accessibilityRole="button"
+          accessibilityLabel={t('budgets.createButton')}
+        >
           <Ionicons name="add" size={28} color="white" />
         </Pressable>
       )}
 
       {/* Global budget modal */}
-      <Modal visible={showGlobalModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showGlobalModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeGlobalModal}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={closeGlobalModal}>
+              <Pressable onPress={closeGlobalModal} hitSlop={10} accessibilityRole="button">
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{t('budgets.globalBudget')}</Text>
-              <Pressable onPress={handleSaveGlobal}>
+              <Pressable
+                onPress={() => globalLock.run(handleSaveGlobal)}
+                disabled={globalLock.locked}
+                hitSlop={10}
+                accessibilityRole="button"
+              >
                 <Text style={styles.saveText}>{t('common.save')}</Text>
               </Pressable>
             </View>
@@ -426,7 +482,11 @@ export const BudgetsScreen: React.FC = () => {
               <Text style={styles.modalHint}>{t('settings.monthlyBudgetHint')}</Text>
               <AmountInput value={globalInput} onChangeText={setGlobalInput} type="transfer" autoFocus />
               {hasGlobalBudget && (
-                <Pressable style={styles.removeButton} onPress={handleRemoveGlobal}>
+                <Pressable
+                  style={styles.removeButton}
+                  onPress={handleRemoveGlobal}
+                  accessibilityRole="button"
+                >
                   <Text style={styles.removeButtonText}>{t('settings.monthlyBudgetRemove')}</Text>
                 </Pressable>
               )}
@@ -436,17 +496,27 @@ export const BudgetsScreen: React.FC = () => {
       </Modal>
 
       {/* Amount modal (add/edit) */}
-      <Modal visible={showAmountModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showAmountModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeAmountModal}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={closeAmountModal}>
+              <Pressable onPress={closeAmountModal} hitSlop={10} accessibilityRole="button">
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle} numberOfLines={1}>
                 {amountModalTitle}
               </Text>
-              <Pressable onPress={handleSaveBudgetAmount}>
+              <Pressable
+                onPress={() => amountLock.run(handleSaveBudgetAmount)}
+                disabled={amountLock.locked}
+                hitSlop={10}
+                accessibilityRole="button"
+              >
                 <Text style={styles.saveText}>{t('common.save')}</Text>
               </Pressable>
             </View>

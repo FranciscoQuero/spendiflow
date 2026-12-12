@@ -21,7 +21,14 @@ import { useStore } from '../store/useStore';
 import { getProvisionBalance } from '../hooks/useAccounts';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate, parseNumber, getDateISO } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDate,
+  parseAmount,
+  getDateISO,
+  roundMoney,
+  localeForLanguage, formatPercentage } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 
@@ -46,18 +53,30 @@ export const ProvisionDetailScreen: React.FC = () => {
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const { run: runSave, locked: saving, release: releaseSave } = useSubmitLock();
 
   const provision = provisions.find((p) => p.id === provisionId);
   const account = provision ? bankAccounts.find((a) => a.id === provision.accountId) : undefined;
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
 
-  const balance = useMemo(() => (provision ? getProvisionBalance(provision) : 0), [provision]);
+  // Redondeado a céntimos para que la comparación de la retirada no falle por
+  // residuos de coma flotante.
+  const balance = useMemo(
+    () => (provision ? roundMoney(getProvisionBalance(provision)) : 0),
+    [provision]
+  );
 
   if (!provision) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+            hitSlop={4}
+          >
             <Ionicons name="arrow-back" size={24} color={theme.text} />
           </Pressable>
         </View>
@@ -78,13 +97,22 @@ export const ProvisionDetailScreen: React.FC = () => {
     setShowWithdrawModal(false);
     setAmount('');
     setNote('');
+    releaseSave();
+  };
+
+  const openModal = (which: 'contribute' | 'withdraw') => {
+    setAmount('');
+    setNote('');
+    releaseSave();
+    if (which === 'contribute') setShowContributeModal(true);
+    else setShowWithdrawModal(true);
   };
 
   const handleContribute = () => {
-    const parsedAmount = parseNumber(amount);
-    if (parsedAmount <= 0) {
+    const parsedAmount = parseAmount(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -97,15 +125,15 @@ export const ProvisionDetailScreen: React.FC = () => {
   };
 
   const handleWithdraw = () => {
-    const parsedAmount = parseNumber(amount);
-    if (parsedAmount <= 0) {
+    const parsedAmount = roundMoney(parseAmount(amount));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
     }
 
     if (parsedAmount > balance) {
       Alert.alert(t('common.error'), t('provisions.withdrawExceeds'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -162,11 +190,23 @@ export const ProvisionDetailScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{provision.name}</Text>
-        <Pressable onPress={handleDelete} style={styles.backButton}>
+        <Pressable
+          onPress={handleDelete}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.delete')}
+          hitSlop={4}
+        >
           <Ionicons name="trash-outline" size={24} color={theme.expense} />
         </Pressable>
       </View>
@@ -200,7 +240,7 @@ export const ProvisionDetailScreen: React.FC = () => {
               <Text style={styles.progressText}>
                 {formatCurrency(balance, settings.currencySymbol, locale)} {t('provisions.of')}{' '}
                 {formatCurrency(provision.targetAmount, settings.currencySymbol, locale)} (
-                {progress.toFixed(0)}%)
+                {formatPercentage(progress, 0, locale)})
               </Text>
             </View>
           )}
@@ -208,14 +248,16 @@ export const ProvisionDetailScreen: React.FC = () => {
           <View style={styles.buttonRow}>
             <Pressable
               style={[styles.actionButton, { backgroundColor: theme.income }]}
-              onPress={() => setShowContributeModal(true)}
+              onPress={() => openModal('contribute')}
+              accessibilityRole="button"
             >
               <Ionicons name="add" size={20} color="white" />
               <Text style={styles.buttonText}>{t('provisions.contribute')}</Text>
             </Pressable>
             <Pressable
               style={[styles.actionButton, { backgroundColor: theme.expense }]}
-              onPress={() => setShowWithdrawModal(true)}
+              onPress={() => openModal('withdraw')}
+              accessibilityRole="button"
             >
               <Ionicons name="remove" size={20} color="white" />
               <Text style={styles.buttonText}>{t('provisions.withdraw')}</Text>
@@ -223,7 +265,11 @@ export const ProvisionDetailScreen: React.FC = () => {
           </View>
 
           <View style={styles.secondaryActions}>
-            <Pressable style={styles.secondaryButton} onPress={handleArchiveToggle}>
+            <Pressable
+              style={styles.secondaryButton}
+              onPress={handleArchiveToggle}
+              accessibilityRole="button"
+            >
               <Ionicons
                 name={provision.archived ? 'archive' : 'archive-outline'}
                 size={18}
@@ -267,16 +313,29 @@ export const ProvisionDetailScreen: React.FC = () => {
       </ScrollView>
 
       {/* Contribute Modal */}
-      <Modal visible={showContributeModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showContributeModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeModals}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={closeModals}>
+              <Pressable onPress={closeModals} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{t('provisions.contribute')}</Text>
-              <Pressable onPress={handleContribute}>
-                <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Pressable
+                onPress={() => runSave(handleContribute)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                hitSlop={12}
+              >
+                <Text style={[styles.saveText, saving && styles.disabledText]}>
+                  {t('common.save')}
+                </Text>
               </Pressable>
             </View>
             <ScrollView
@@ -298,16 +357,29 @@ export const ProvisionDetailScreen: React.FC = () => {
       </Modal>
 
       {/* Withdraw Modal */}
-      <Modal visible={showWithdrawModal} animationType="slide" presentationStyle="pageSheet">
+      <Modal
+        visible={showWithdrawModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeModals}
+      >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={closeModals}>
+              <Pressable onPress={closeModals} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{t('provisions.withdraw')}</Text>
-              <Pressable onPress={handleWithdraw}>
-                <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Pressable
+                onPress={() => runSave(handleWithdraw)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                hitSlop={12}
+              >
+                <Text style={[styles.saveText, saving && styles.disabledText]}>
+                  {t('common.save')}
+                </Text>
               </Pressable>
             </View>
             <ScrollView
@@ -516,6 +588,9 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     fontSize: 16,
     color: theme.primary,
     fontWeight: '600',
+  },
+  disabledText: {
+    opacity: 0.5,
   },
   modalContent: {
     padding: 20,

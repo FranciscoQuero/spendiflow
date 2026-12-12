@@ -17,7 +17,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { parseNumber } from '../utils/formatters';
+import { parseAmount, roundMoney, formatAmountForInput } from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { DebtDirection } from '../types';
@@ -35,6 +36,8 @@ export const AddDebtScreen: React.FC = () => {
   const debts = useStore((state) => state.debts);
   const addDebt = useStore((state) => state.addDebt);
   const updateDebt = useStore((state) => state.updateDebt);
+  const language = useStore((state) => state.settings.language);
+  const { run, locked } = useSubmitLock();
 
   const existingDebt = debtId ? debts.find((d) => d.id === debtId) : undefined;
   const isEditMode = !!existingDebt;
@@ -44,13 +47,17 @@ export const AddDebtScreen: React.FC = () => {
   );
   const [creditorName, setCreditorName] = useState(existingDebt?.creditorName ?? '');
   const [totalAmount, setTotalAmount] = useState(
-    existingDebt ? String(existingDebt.totalAmount) : ''
+    existingDebt ? formatAmountForInput(existingDebt.totalAmount, language) : ''
   );
   const [interestRate, setInterestRate] = useState(
-    existingDebt?.interestRate !== undefined ? String(existingDebt.interestRate) : ''
+    existingDebt?.interestRate !== undefined
+      ? formatAmountForInput(existingDebt.interestRate, language)
+      : ''
   );
   const [monthlyPayment, setMonthlyPayment] = useState(
-    existingDebt?.monthlyPayment !== undefined ? String(existingDebt.monthlyPayment) : ''
+    existingDebt?.monthlyPayment !== undefined
+      ? formatAmountForInput(existingDebt.monthlyPayment, language)
+      : ''
   );
   const [note, setNote] = useState(existingDebt?.note ?? '');
 
@@ -62,21 +69,45 @@ export const AddDebtScreen: React.FC = () => {
         t('common.error'),
         isIOwe ? t('debts.pleaseEnterCreditorName') : t('debts.pleaseEnterDebtorName')
       );
-      return;
+      return false;
     }
 
-    const parsedAmount = parseNumber(totalAmount);
-    if (parsedAmount <= 0) {
+    const parsedAmount = parseAmount(totalAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert(t('common.error'), t('accounts.pleaseEnterValidAmount'));
-      return;
+      return false;
+    }
+
+    // Al editar, el total no puede quedar por debajo de lo ya pagado/cobrado.
+    if (existingDebt) {
+      const alreadyPaid = roundMoney(
+        existingDebt.payments.reduce((sum, p) => sum + p.amount, 0)
+      );
+      if (roundMoney(parsedAmount) < alreadyPaid) {
+        Alert.alert(t('common.error'), t('debts.totalBelowPaid'));
+        return false;
+      }
+    }
+
+    const parsedMonthlyPayment = monthlyPayment.trim() ? parseAmount(monthlyPayment) : undefined;
+    if (
+      parsedMonthlyPayment !== undefined &&
+      (!Number.isFinite(parsedMonthlyPayment) || parsedMonthlyPayment < 0)
+    ) {
+      Alert.alert(t('common.error'), t('debts.invalidMonthlyPayment'));
+      return false;
+    }
+
+    const parsedInterestRate = interestRate.trim() ? parseAmount(interestRate) : undefined;
+    if (
+      parsedInterestRate !== undefined &&
+      (!Number.isFinite(parsedInterestRate) || parsedInterestRate < 0)
+    ) {
+      Alert.alert(t('common.error'), t('debts.invalidInterestRate'));
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-    const parsedInterestRate = interestRate.trim() ? parseNumber(interestRate) : undefined;
-    const parsedMonthlyPayment = monthlyPayment.trim()
-      ? parseNumber(monthlyPayment)
-      : undefined;
 
     if (isEditMode && debtId) {
       updateDebt(debtId, {
@@ -103,13 +134,19 @@ export const AddDebtScreen: React.FC = () => {
     navigation.goBack();
   };
 
-  const canSave = creditorName.trim() && parseNumber(totalAmount) > 0;
+  const canSave = !!creditorName.trim() && parseAmount(totalAmount) > 0;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.closeButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+          hitSlop={4}
+        >
           <Ionicons name="close" size={28} color={theme.text} />
         </Pressable>
         <Text style={styles.title}>
@@ -207,9 +244,11 @@ export const AddDebtScreen: React.FC = () => {
       {/* Save Button */}
       <View style={styles.footer}>
         <Pressable
-          style={[styles.saveButton, !canSave && styles.disabledButton]}
-          onPress={handleSave}
-          disabled={!canSave}
+          style={[styles.saveButton, (!canSave || locked) && styles.disabledButton]}
+          onPress={() => run(handleSave)}
+          disabled={!canSave || locked}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSave || locked }}
         >
           <Text style={styles.saveButtonText}>{t('common.save')}</Text>
         </Pressable>

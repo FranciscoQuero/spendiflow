@@ -74,7 +74,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
             {t('transactions.fromTo', { from: fromName, to: toName })}
           </Text>
           <Text style={styles.category}>
-            {formatRelativeDate(transaction.date, t('common.today'), t('common.yesterday'))}
+            {formatRelativeDate(transaction.date, t('common.today'), t('common.yesterday'), locale)}
           </Text>
         </View>
 
@@ -110,7 +110,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
           {getCategoryName(category)} • {formatRelativeDate(
             transaction.date,
             t('common.today'),
-            t('common.yesterday')
+            t('common.yesterday'),
+            locale
           )}
           {accountName ? ` • ${accountName}` : ''}
         </Text>

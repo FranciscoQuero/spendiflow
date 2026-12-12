@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../theme/useTheme';
+import { useTheme, useThemeMode } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
 import { Transaction } from '../types';
 
@@ -32,7 +32,11 @@ export const Snackbar: React.FC<SnackbarProps> = ({
   durationMs = DEFAULT_DURATION_MS,
 }) => {
   const theme = useTheme();
-  const styles = useMemo(() => makeStyles(theme), [theme]);
+  const mode = useThemeMode();
+  // La barra usa `theme.text` como fondo: oscura en tema claro y casi blanca en
+  // tema oscuro. Elegimos el color de la acción para mantener contraste ≥ 4.5:1.
+  const actionColor = mode === 'dark' ? theme.primaryDark : theme.primaryLight;
+  const styles = useMemo(() => makeStyles(theme, actionColor), [theme, actionColor]);
 
   const translateY = useRef(new Animated.Value(80)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -112,7 +116,13 @@ export const Snackbar: React.FC<SnackbarProps> = ({
           {message}
         </Text>
         {actionLabel && onAction && (
-          <Pressable onPress={handleAction} hitSlop={8} style={styles.actionButton}>
+          <Pressable
+            onPress={handleAction}
+            hitSlop={8}
+            style={styles.actionButton}
+            accessibilityRole="button"
+            accessibilityLabel={actionLabel}
+          >
             <Text style={styles.actionText}>{actionLabel}</Text>
           </Pressable>
         )}
@@ -121,7 +131,7 @@ export const Snackbar: React.FC<SnackbarProps> = ({
   );
 };
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
+const makeStyles = (theme: Theme, actionColor: string) => StyleSheet.create({
   wrapper: {
     position: 'absolute',
     left: 16,
@@ -154,7 +164,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     paddingHorizontal: 4,
   },
   actionText: {
-    color: theme.primaryLight,
+    color: actionColor,
     fontSize: 14,
     fontWeight: '700',
   },

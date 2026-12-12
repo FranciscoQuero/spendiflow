@@ -4,8 +4,8 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Dimensions,
   Pressable,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PieChart, BarChart, LineChart } from 'react-native-chart-kit';
@@ -19,14 +19,89 @@ import { useAccounts } from '../hooks/useAccounts';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme, hexToRgba } from '../theme/colors';
-import { formatCurrency, formatPercentage, getMonthName } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatPercentage,
+  getMonthName,
+  fromLocalDateKey,
+  toLocalDateKey,
+} from '../utils/formatters';
 import { computeMonthlyNetWorthSeries } from '../utils/netWorthHistory';
 import { getPeriodRange, shiftPeriod, formatPeriodLabel } from '../utils/periods';
-import { ChartPeriod, TransactionScope } from '../types';
+import { CategoryTotal, ChartPeriod, TransactionScope } from '../types';
 import { t } from '../locales/i18n';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const CHART_WIDTH = SCREEN_WIDTH - 40;
+/** Por encima de este número de barras no se pintan los valores encima (se solapan). */
+const MAX_BARS_WITH_VALUES = 7;
+
+interface TrendBucket {
+  label: string;
+  total: number;
+}
+
+/** Lunes (inicio de semana) del día local dado. */
+const startOfWeekLocal = (date: Date): Date => {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+};
+
+/**
+ * Agrupa los totales diarios (claves 'YYYY-MM-DD' locales) en barras según el
+ * período: semana → por día, mes → por semana, trimestre y año → por mes.
+ * Se generan todas las barras del período (con 0 si no hubo gasto) hasta hoy.
+ */
+const buildTrendBuckets = (
+  dailyTotals: { date: string; total: number }[],
+  period: ChartPeriod,
+  anchor: Date,
+  locale: string
+): TrendBucket[] => {
+  const { start, end } = getPeriodRange(period, anchor);
+  const now = new Date();
+  const limit = end.getTime() < now.getTime() ? end : now;
+
+  const keys: string[] = [];
+  const labels: Record<string, string> = {};
+  const totals: Record<string, number> = {};
+
+  const bucketKeyOf = (date: Date): string => {
+    if (period === 'week') return toLocalDateKey(date);
+    if (period === 'month') return toLocalDateKey(startOfWeekLocal(date));
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+  };
+
+  // Recorre el período en el paso que toque para crear las barras vacías.
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 12, 0, 0, 0);
+  while (cursor.getTime() <= limit.getTime() || keys.length === 0) {
+    const key = bucketKeyOf(cursor);
+    if (!(key in totals)) {
+      keys.push(key);
+      totals[key] = 0;
+      if (period === 'week') {
+        labels[key] = cursor.toLocaleDateString(locale, { weekday: 'short' });
+      } else if (period === 'month') {
+        // Etiqueta = primer día de la semana dentro del mes.
+        labels[key] = cursor.toLocaleDateString(locale, { day: 'numeric', month: 'numeric' });
+      } else {
+        labels[key] = getMonthName(cursor.getMonth() + 1, locale, 'short').replace('.', '');
+      }
+    }
+    if (period === 'quarter' || period === 'year') {
+      cursor.setMonth(cursor.getMonth() + 1, 1);
+    } else {
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    if (cursor.getTime() > end.getTime()) break;
+  }
+
+  dailyTotals.forEach(({ date, total }) => {
+    const key = bucketKeyOf(fromLocalDateKey(date));
+    if (key in totals) totals[key] += total;
+  });
+
+  return keys.map((key) => ({ label: labels[key], total: totals[key] }));
+};
 
 type ChartsView = 'flow' | 'netWorth';
 
@@ -54,6 +129,8 @@ const formatMonthLabel = (year: number, month: number, locale: string): string =
 export const ChartsScreen: React.FC = () => {
   const theme = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
+  const { width: windowWidth } = useWindowDimensions();
+  const CHART_WIDTH = windowWidth - 40;
 
   const [view, setView] = useState<ChartsView>('flow');
   const [period, setPeriod] = useState<ChartPeriod>('month');
@@ -128,41 +205,47 @@ export const ChartsScreen: React.FC = () => {
     [period, anchor, scopeFilter, getDailyTotals]
   );
 
+  // Nombre de categoría en el idioma activo; vacío = categoría borrada.
+  const getCategoryLabel = (cat: CategoryTotal): string => {
+    if (!cat.categoryName) return t('transactions.noCategory');
+    return settings.language === 'en' ? cat.categoryNameEn || cat.categoryName : cat.categoryName;
+  };
+
   const pieData = useMemo(() => {
     if (summary.byCategory.length === 0) {
       return [{ name: t('charts.noData'), population: 1, color: theme.textSecondary, legendFontColor: theme.textSecondary }];
     }
     return summary.byCategory.map((cat) => ({
-      name: cat.categoryName,
+      name: getCategoryLabel(cat),
       population: cat.total,
       color: cat.color,
       legendFontColor: theme.text,
       legendFontSize: 12,
     }));
-  }, [summary.byCategory, theme]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary.byCategory, theme, settings.language]);
+
+  const trendBuckets = useMemo(
+    () => buildTrendBuckets(dailyTotals, period, anchor, locale),
+    [dailyTotals, period, anchor, locale]
+  );
 
   const barData = useMemo(() => {
-    if (dailyTotals.length === 0) {
+    if (trendBuckets.length === 0) {
       return {
         labels: [''],
         datasets: [{ data: [0] }],
       };
     }
-
-    // Take last 7 data points for readability
-    const recentData = dailyTotals.slice(-7);
     return {
-      labels: recentData.map((d) => {
-        const date = new Date(d.date);
-        return `${date.getDate()}/${date.getMonth() + 1}`;
-      }),
+      labels: trendBuckets.map((b) => b.label),
       datasets: [
         {
-          data: recentData.map((d) => d.total),
+          data: trendBuckets.map((b) => b.total),
         },
       ],
     };
-  }, [dailyTotals]);
+  }, [trendBuckets]);
 
   const netWorthSeries = useMemo(
     () => computeMonthlyNetWorthSeries(bankAccounts, investments, debts),
@@ -228,6 +311,7 @@ export const ChartsScreen: React.FC = () => {
                   hitSlop={12}
                   onPress={goToPreviousPeriod}
                   style={styles.stepperChevron}
+                  accessibilityRole="button"
                   accessibilityLabel={t('charts.previousPeriod')}
                 >
                   <Ionicons name="chevron-back" size={20} color={theme.text} />
@@ -240,6 +324,8 @@ export const ChartsScreen: React.FC = () => {
                   onPress={goToNextPeriod}
                   disabled={isCurrentPeriod}
                   style={styles.stepperChevron}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isCurrentPeriod }}
                   accessibilityLabel={t('charts.nextPeriod')}
                 >
                   <Ionicons
@@ -254,6 +340,7 @@ export const ChartsScreen: React.FC = () => {
                 <Pressable
                   style={styles.granularityPill}
                   onPress={() => setGranularitySheetOpen(true)}
+                  accessibilityRole="button"
                   accessibilityLabel={t('charts.changeGranularity')}
                 >
                   <Text style={styles.granularityPillText}>{currentGranularityLabel}</Text>
@@ -263,6 +350,7 @@ export const ChartsScreen: React.FC = () => {
                 <Pressable
                   style={styles.filterButton}
                   onPress={() => setScopeSheetOpen(true)}
+                  accessibilityRole="button"
                   accessibilityLabel={t('charts.openFilters')}
                 >
                   <Ionicons
@@ -297,7 +385,9 @@ export const ChartsScreen: React.FC = () => {
                     }}
                     accessor="population"
                     backgroundColor="transparent"
-                    paddingLeft="15"
+                    // Sin leyenda, chart-kit coloca el centro en width/4 + paddingLeft:
+                    // este padding lo centra en la tarjeta.
+                    paddingLeft={String((CHART_WIDTH - 32) / 4)}
                     hasLegend={false}
                   />
                 </View>
@@ -310,19 +400,25 @@ export const ChartsScreen: React.FC = () => {
             {summary.byCategory.length > 0 && (
               <Card style={styles.chartCard}>
                 {summary.byCategory.map((cat, index) => (
-                  <View key={cat.categoryId} style={styles.categoryRow}>
+                  <View
+                    key={cat.categoryId}
+                    style={[
+                      styles.categoryRow,
+                      index === summary.byCategory.length - 1 && styles.categoryRowLast,
+                    ]}
+                  >
                     <View style={styles.categoryInfo}>
                       <View
                         style={[styles.categoryDot, { backgroundColor: cat.color }]}
                       />
-                      <Text style={styles.categoryName}>{cat.categoryName}</Text>
+                      <Text style={styles.categoryName}>{getCategoryLabel(cat)}</Text>
                     </View>
                     <View style={styles.categoryValues}>
                       <Text style={styles.categoryAmount}>
                         {formatCurrency(cat.total, settings.currencySymbol, locale)}
                       </Text>
                       <Text style={styles.categoryPercent}>
-                        {formatPercentage(cat.percentage)}
+                        {formatPercentage(cat.percentage, 1, locale)}
                       </Text>
                     </View>
                   </View>
@@ -351,9 +447,15 @@ export const ChartsScreen: React.FC = () => {
                       borderRadius: 16,
                     },
                     barPercentage: 0.6,
+                    fillShadowGradientFrom: theme.expense,
+                    fillShadowGradientTo: theme.expense,
+                    fillShadowGradientFromOpacity: 0.9,
+                    fillShadowGradientToOpacity: 0.6,
+                    formatTopBarValue: (value: number) =>
+                      new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value),
                   }}
                   style={styles.barChart}
-                  showValuesOnTopOfBars
+                  showValuesOnTopOfBars={trendBuckets.length <= MAX_BARS_WITH_VALUES}
                   fromZero
                 />
               ) : (
@@ -579,6 +681,9 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: theme.border,
+  },
+  categoryRowLast: {
+    borderBottomWidth: 0,
   },
   categoryInfo: {
     flexDirection: 'row',

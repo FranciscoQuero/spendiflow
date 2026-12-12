@@ -25,7 +25,14 @@ import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { parseNumber, getDateISO, formatDateLong } from '../utils/formatters';
+import {
+  parseAmount,
+  formatDateLong,
+  formatAmountForInput,
+  localeForLanguage,
+  toLocalNoonISO,
+} from '../utils/formatters';
+import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { RecurrenceFrequency, TransactionScope, TransactionType } from '../types';
@@ -46,10 +53,12 @@ export const AddRecurringScreen: React.FC = () => {
   const recurringRules = useStore((state) => state.recurringRules);
   const addRecurringRule = useStore((state) => state.addRecurringRule);
   const updateRecurringRule = useStore((state) => state.updateRecurringRule);
+  const deleteRecurringRule = useStore((state) => state.deleteRecurringRule);
   const categories = useStore((state) => state.categories);
   const bankAccounts = useStore((state) => state.bankAccounts);
   const settings = useStore((state) => state.settings);
-  const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const locale = localeForLanguage(settings.language);
+  const { run, locked } = useSubmitLock();
 
   const existingRule = useMemo(
     () => recurringRules.find((r) => r.id === ruleId),
@@ -67,7 +76,7 @@ export const AddRecurringScreen: React.FC = () => {
   const [fromAccountId, setFromAccountId] = useState<string | null>(null);
   const [toAccountId, setToAccountId] = useState<string | null>(null);
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('monthly');
-  const [nextDueDate, setNextDueDate] = useState<string>(getDateISO());
+  const [nextDueDate, setNextDueDate] = useState<string>(toLocalNoonISO());
   const [active, setActive] = useState(true);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
@@ -77,7 +86,7 @@ export const AddRecurringScreen: React.FC = () => {
       initializedRef.current = true;
       setName(existingRule.name);
       setType(existingRule.template.type);
-      setAmount(String(existingRule.template.amount));
+      setAmount(formatAmountForInput(existingRule.template.amount, settings.language));
       setConcept(existingRule.template.concept);
       setScope(existingRule.template.scope);
       setSelectedCategoryId(existingRule.template.categoryId ?? null);
@@ -92,7 +101,7 @@ export const AddRecurringScreen: React.FC = () => {
       setNextDueDate(existingRule.nextDueDate);
       setActive(existingRule.active);
     }
-  }, [existingRule]);
+  }, [existingRule, settings.language]);
 
   const isTransfer = type === 'transfer';
   const isExpense = type === 'expense';
@@ -138,32 +147,33 @@ export const AddRecurringScreen: React.FC = () => {
     }
     if (event.type === 'dismissed') return;
     if (selectedDate) {
-      setNextDueDate(getDateISO(selectedDate));
+      // Mediodía local: evita que el día cambie al convertir entre zonas horarias.
+      setNextDueDate(toLocalNoonISO(selectedDate));
     }
   };
 
   const handleSave = () => {
     const trimmedName = name.trim();
-    const parsedAmount = parseNumber(amount);
+    const parsedAmount = parseAmount(amount);
 
     if (!trimmedName) {
       Alert.alert(t('common.error'), t('recurring.errors.name'));
-      return;
+      return false;
     }
 
-    if (parsedAmount <= 0) {
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert(t('common.error'), t('recurring.errors.amount'));
-      return;
+      return false;
     }
 
     if (isTransfer) {
       if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
         Alert.alert(t('common.error'), t('recurring.errors.accounts'));
-        return;
+        return false;
       }
     } else if (!selectedCategoryId) {
       Alert.alert(t('common.error'), t('recurring.errors.category'));
-      return;
+      return false;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -184,7 +194,7 @@ export const AddRecurringScreen: React.FC = () => {
         name: trimmedName,
         template,
         frequency,
-        nextDueDate,
+        nextDueDate: toLocalNoonISO(nextDueDate),
         active,
       });
     } else {
@@ -192,7 +202,7 @@ export const AddRecurringScreen: React.FC = () => {
         name: trimmedName,
         template,
         frequency,
-        nextDueDate,
+        nextDueDate: toLocalNoonISO(nextDueDate),
         active,
       });
     }
@@ -200,9 +210,25 @@ export const AddRecurringScreen: React.FC = () => {
     navigation.goBack();
   };
 
+  const handleDelete = () => {
+    if (!ruleId) return;
+    Alert.alert(t('common.delete'), t('recurring.deleteConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.delete'),
+        style: 'destructive',
+        onPress: () => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          deleteRecurringRule(ruleId);
+          navigation.goBack();
+        },
+      },
+    ]);
+  };
+
   const canSave =
     name.trim().length > 0 &&
-    parseNumber(amount) > 0 &&
+    parseAmount(amount) > 0 &&
     (isTransfer
       ? !!fromAccountId && !!toAccountId && fromAccountId !== toAccountId
       : !!selectedCategoryId);
@@ -212,7 +238,13 @@ export const AddRecurringScreen: React.FC = () => {
       <FormScrollView style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.closeButton}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.closeButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+            hitSlop={4}
+          >
             <Ionicons name="close" size={28} color={theme.text} />
           </Pressable>
           <Text style={styles.title}>
@@ -404,6 +436,8 @@ export const AddRecurringScreen: React.FC = () => {
             <Text style={styles.label}>{t('recurring.nextDueDate')}</Text>
             <Pressable
               style={styles.dateInput}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('recurring.nextDueDate')}: ${formatDateLong(nextDueDate, locale)}`}
               onPress={() => {
                 Haptics.selectionAsync();
                 setShowDatePicker((prev) => !prev);
@@ -424,6 +458,7 @@ export const AddRecurringScreen: React.FC = () => {
                   <Pressable
                     style={styles.doneButton}
                     onPress={() => setShowDatePicker(false)}
+                    accessibilityRole="button"
                   >
                     <Text style={styles.doneButtonText}>{t('recurring.done')}</Text>
                   </Pressable>
@@ -443,6 +478,7 @@ export const AddRecurringScreen: React.FC = () => {
               }}
               trackColor={{ false: theme.border, true: theme.primaryLight }}
               thumbColor={active ? theme.primary : '#f4f3f4'}
+              accessibilityLabel={t('recurring.active')}
             />
           </View>
         </ScrollView>
@@ -457,13 +493,25 @@ export const AddRecurringScreen: React.FC = () => {
                 : isTransfer
                   ? styles.transferButton
                   : styles.incomeButton,
-              !canSave && styles.disabledButton,
+              (!canSave || locked) && styles.disabledButton,
             ]}
-            onPress={handleSave}
-            disabled={!canSave}
+            onPress={() => run(handleSave)}
+            disabled={!canSave || locked}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSave || locked }}
           >
             <Text style={styles.saveButtonText}>{t('common.save')}</Text>
           </Pressable>
+          {isEditing && existingRule && (
+            <Pressable
+              style={styles.deleteButton}
+              onPress={handleDelete}
+              accessibilityRole="button"
+            >
+              <Ionicons name="trash-outline" size={18} color={theme.expense} />
+              <Text style={styles.deleteButtonText}>{t('common.delete')}</Text>
+            </Pressable>
+          )}
         </View>
       </FormScrollView>
     </SafeAreaView>
@@ -600,5 +648,18 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     color: 'white',
     fontSize: 18,
     fontWeight: '700',
+  },
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+    minHeight: 44,
+  },
+  deleteButtonText: {
+    color: theme.expense,
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

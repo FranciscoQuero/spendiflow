@@ -17,12 +17,26 @@ import { Card } from '../components/Card';
 import { FormScrollView } from '../components/FormScrollView';
 import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
-import { Theme } from '../theme/colors';
+import { colors, Theme } from '../theme/colors';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { Category, Subcategory } from '../types';
 
 type RouteProps = RouteProp<RootStackParamList, 'EditCategories'>;
+
+// Paleta fija (idéntica en claro/oscuro) para las categorías nuevas: el color
+// se guarda en los datos, así que no puede depender del tema activo.
+const NEW_CATEGORY_COLORS = [
+  colors.categoryColors.casa,
+  colors.categoryColors.comida,
+  colors.categoryColors.suscripciones,
+  colors.categoryColors.ocio,
+  colors.categoryColors.viajes,
+  colors.categoryColors.otros,
+  colors.expense,
+  colors.income,
+  colors.warning,
+];
 
 export const EditCategoriesScreen: React.FC = () => {
   const theme = useTheme();
@@ -56,6 +70,11 @@ export const EditCategoriesScreen: React.FC = () => {
   const isExpense = type === 'expense';
 
   const handleDeleteCategory = (category: Category) => {
+    // Siempre debe quedar al menos una categoría de cada tipo (gasto/ingreso).
+    if (filteredCategories.length <= 1) {
+      Alert.alert(t('common.error'), t('settings.cannotDeleteLastCategory'));
+      return;
+    }
     Alert.alert(
       t('common.delete'),
       t('settings.deleteCategoryConfirm', {
@@ -69,6 +88,26 @@ export const EditCategoriesScreen: React.FC = () => {
           onPress: () => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
             deleteCategory(category.id);
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeleteSubcategory = (categoryId: string, sub: Subcategory) => {
+    Alert.alert(
+      t('common.delete'),
+      t('settings.deleteCategoryConfirm', {
+        name: settings.language === 'es' ? sub.name : sub.nameEn,
+      }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            deleteSubcategory(categoryId, sub.id);
           },
         },
       ]
@@ -109,13 +148,16 @@ export const EditCategoriesScreen: React.FC = () => {
   };
 
   const handleSaveModal = () => {
-    if (!newCategoryName.trim()) {
+    // Basta con uno de los dos nombres: el otro se usa como respaldo.
+    const trimmedEs = newCategoryName.trim();
+    const trimmedEn = newCategoryNameEn.trim();
+    if (!trimmedEs && !trimmedEn) {
       Alert.alert(t('common.error'), t('common.pleaseEnterName'));
       return;
     }
 
-    const name = newCategoryName.trim();
-    const nameEn = newCategoryNameEn.trim() || name;
+    const name = trimmedEs || trimmedEn;
+    const nameEn = trimmedEn || trimmedEs;
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
@@ -132,13 +174,22 @@ export const EditCategoriesScreen: React.FC = () => {
       addCategory({
         name,
         nameEn,
-        color: isExpense ? theme.expense : theme.income,
+        color: pickNewCategoryColor(),
         icon: 'ellipse',
         type,
       });
     }
 
     resetModalState();
+  };
+
+  /** Primer color de la paleta que no use ya otra categoría del mismo tipo. */
+  const pickNewCategoryColor = (): string => {
+    const used = new Set(filteredCategories.map((c) => c.color.toLowerCase()));
+    return (
+      NEW_CATEGORY_COLORS.find((c) => !used.has(c.toLowerCase())) ??
+      NEW_CATEGORY_COLORS[filteredCategories.length % NEW_CATEGORY_COLORS.length]
+    );
   };
 
   const getCategoryName = (cat: Category) =>
@@ -162,7 +213,13 @@ export const EditCategoriesScreen: React.FC = () => {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          hitSlop={4}
+        >
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>
@@ -170,7 +227,13 @@ export const EditCategoriesScreen: React.FC = () => {
             ? t('settings.expenseCategories')
             : t('settings.incomeCategories')}
         </Text>
-        <Pressable onPress={handleOpenAddCategory} style={styles.backButton}>
+        <Pressable
+          onPress={handleOpenAddCategory}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('settings.addCategory')}
+          hitSlop={4}
+        >
           <Ionicons name="add" size={28} color={theme.primary} />
         </Pressable>
       </View>
@@ -188,6 +251,8 @@ export const EditCategoriesScreen: React.FC = () => {
                   expandedCategory === category.id ? null : category.id
                 )
               }
+              accessibilityRole="button"
+              accessibilityState={{ expanded: expandedCategory === category.id }}
             >
               <View style={styles.categoryLeft}>
                 <View
@@ -198,13 +263,17 @@ export const EditCategoriesScreen: React.FC = () => {
               <View style={styles.categoryRight}>
                 <Pressable
                   onPress={() => handleOpenEditCategory(category)}
-                  hitSlop={8}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('common.edit')} ${getCategoryName(category)}`}
                 >
                   <Ionicons name="pencil-outline" size={20} color={theme.textSecondary} />
                 </Pressable>
                 <Pressable
                   onPress={() => handleDeleteCategory(category)}
-                  hitSlop={8}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('common.delete')} ${getCategoryName(category)}`}
                 >
                   <Ionicons name="trash-outline" size={20} color={theme.expense} />
                 </Pressable>
@@ -230,7 +299,11 @@ export const EditCategoriesScreen: React.FC = () => {
                     <View style={styles.subcategoryActions}>
                       <Pressable
                         onPress={() => handleOpenEditSubcategory(category.id, sub)}
-                        hitSlop={8}
+                        hitSlop={13}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('common.edit')} ${
+                          settings.language === 'es' ? sub.name : sub.nameEn
+                        }`}
                       >
                         <Ionicons
                           name="pencil-outline"
@@ -239,8 +312,12 @@ export const EditCategoriesScreen: React.FC = () => {
                         />
                       </Pressable>
                       <Pressable
-                        onPress={() => deleteSubcategory(category.id, sub.id)}
-                        hitSlop={8}
+                        onPress={() => handleDeleteSubcategory(category.id, sub)}
+                        hitSlop={12}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('common.delete')} ${
+                          settings.language === 'es' ? sub.name : sub.nameEn
+                        }`}
                       >
                         <Ionicons
                           name="close-circle"
@@ -254,6 +331,7 @@ export const EditCategoriesScreen: React.FC = () => {
                 <Pressable
                   style={styles.addSubcategoryButton}
                   onPress={() => handleOpenAddSubcategory(category.id)}
+                  accessibilityRole="button"
                 >
                   <Ionicons name="add" size={20} color={theme.primary} />
                   <Text style={styles.addSubcategoryText}>
@@ -271,15 +349,16 @@ export const EditCategoriesScreen: React.FC = () => {
         visible={modalVisible}
         animationType="slide"
         presentationStyle="pageSheet"
+        onRequestClose={resetModalState}
       >
         <SafeAreaView style={styles.modalContainer}>
           <FormScrollView>
             <View style={styles.modalHeader}>
-              <Pressable onPress={resetModalState}>
+              <Pressable onPress={resetModalState} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.cancelText}>{t('common.cancel')}</Text>
               </Pressable>
               <Text style={styles.modalTitle}>{modalTitle}</Text>
-              <Pressable onPress={handleSaveModal}>
+              <Pressable onPress={handleSaveModal} accessibilityRole="button" hitSlop={12}>
                 <Text style={styles.saveText}>{t('common.save')}</Text>
               </Pressable>
             </View>
