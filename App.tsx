@@ -161,7 +161,7 @@ export default function App() {
   // pestañas, alertas, hojas de acciones, teclado): sin esto, con "Oscuro"
   // en la app y el sistema en claro, la barra nativa seguiría clara.
   useEffect(() => {
-    Appearance.setColorScheme(settings.theme === 'system' ? null : settings.theme);
+    Appearance.setColorScheme(settings.theme === 'system' ? 'unspecified' : settings.theme);
   }, [settings.theme]);
 
   // Sincroniza el recordatorio diario una vez al arrancar, ya con los

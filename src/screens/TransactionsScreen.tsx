@@ -12,6 +12,7 @@ import {
   Platform,
   findNodeHandle,
 } from 'react-native';
+import type { HostInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -49,7 +50,7 @@ export const TransactionsScreen: React.FC = () => {
 
   const navigation = useNavigation<NavigationProp>();
   const [showAddSheet, setShowAddSheet] = useState(false);
-  const addButtonRef = useRef<View>(null);
+  const addButtonRef = useRef<HostInstance>(null);
   const transactions = useStore((state) => state.transactions);
   const deleteTransaction = useStore((state) => state.deleteTransaction);
   const restoreTransaction = useStore((state) => state.restoreTransaction);

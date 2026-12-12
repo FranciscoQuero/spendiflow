@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { AppSettings } from '../types';
 import { t } from '../locales/i18n';
 
@@ -87,7 +88,7 @@ export const syncDailyReminder = async (
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(DAILY_REMINDER_ANDROID_CHANNEL_ID, {
       name: t('settings.dailyReminder'),
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: AndroidImportance.DEFAULT,
     });
   }
 

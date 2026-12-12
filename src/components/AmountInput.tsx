@@ -7,6 +7,7 @@ import React, {
   useImperativeHandle,
 } from 'react';
 import { View, Text, TextInput, StyleSheet, Platform, Pressable } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
 import { useStore } from '../store/useStore';
@@ -36,7 +37,7 @@ export const AmountInput = forwardRef<AmountInputHandle, AmountInputProps>(
 
     const settings = useStore((state) => state.settings);
     const [isFocused, setIsFocused] = useState(false);
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<TextInputInstance>(null);
 
     useImperativeHandle(ref, () => ({
       focus: () => inputRef.current?.focus(),

@@ -365,7 +365,7 @@ export const PlannedEventsScreen: React.FC = () => {
         renderSectionHeader={renderSectionHeader}
         keyExtractor={(item) => item.id}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
-        ListEmptyComponent={plannedEvents.length === 0 ? renderEmpty : null}
+        ListEmptyComponent={plannedEvents.length === 0 ? renderEmpty : undefined}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         stickySectionHeadersEnabled={false}
