@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Card } from '../components/Card';
 import { TintedIcon } from '../components/TintedIcon';
 import { Badge } from '../components/Badge';
+import { EmptyState } from '../components/EmptyState';
 import { useStore } from '../store/useStore';
 import {
   getAccountBalance,
@@ -69,6 +70,7 @@ export const AccountsScreen: React.FC = () => {
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
 
   const [showArchived, setShowArchived] = useState(false);
+  const isEmpty = bankAccounts.length === 0 && investments.length === 0 && debts.length === 0;
 
   const activeAccounts = useMemo(
     () => bankAccounts.filter((a) => !a.archived),
@@ -339,121 +341,142 @@ export const AccountsScreen: React.FC = () => {
             <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {t('accounts.title')}
             </Text>
-            <Pressable
-              style={styles.monthCloseButton}
-              onPress={() => navigation.navigate('MonthClose')}
-              accessibilityRole="button"
-            >
-              <Ionicons name="checkmark-done-circle-outline" size={18} color={theme.primary} />
-              <Text style={styles.monthCloseButtonText}>{t('monthClose.entryPoint')}</Text>
-            </Pressable>
+            {!isEmpty && (
+              <Pressable
+                style={styles.monthCloseButton}
+                onPress={() => navigation.navigate('MonthClose')}
+                accessibilityRole="button"
+              >
+                <Ionicons name="checkmark-done-circle-outline" size={18} color={theme.primary} />
+                <Text style={styles.monthCloseButtonText}>{t('monthClose.entryPoint')}</Text>
+              </Pressable>
+            )}
           </View>
         </View>
 
-        {/* Summary Cards */}
-        <View style={styles.summaryRow}>
-          <Card style={styles.summaryCard}>
-            <Text style={styles.summaryLabel}>{t('accounts.totalBalance')}</Text>
-            <Text style={[styles.summaryValue, { color: theme.primary }]}>
-              {formatCurrency(totalBankBalance, settings.currencySymbol, locale)}
-            </Text>
-          </Card>
-          <Card style={styles.summaryCard}>
-            <Text style={styles.summaryLabel}>{t('accounts.investments')}</Text>
-            <Text style={[styles.summaryValue, { color: theme.income }]}>
-              {formatCurrency(totalInvested, settings.currencySymbol, locale)}
-            </Text>
-          </Card>
-        </View>
-
-        <View style={styles.summaryRow}>
-          {totalDebt > 0 && (
-            <Card style={[styles.summaryCard, !(totalOwedToMe > 0) && styles.fullWidthCard]}>
-              <Text style={styles.summaryLabel}>{t('accounts.totalDebt')}</Text>
-              <Text style={[styles.summaryValue, { color: theme.expense }]}>
-                -{formatCurrency(totalDebt, settings.currencySymbol, locale)}
+        {isEmpty ? (
+          <EmptyState
+            icon="wallet-outline"
+            title={t('empty.accountsTitle')}
+            message={t('empty.accountsMessage')}
+            primaryAction={{
+              label: t('accounts.addAccount'),
+              icon: 'add',
+              onPress: () => navigation.navigate('AddAccount'),
+            }}
+            secondaryActions={[
+              { label: t('accounts.addInvestment'), onPress: () => navigation.navigate('AddInvestment') },
+              { label: t('accounts.addDebt'), onPress: () => navigation.navigate('AddDebt') },
+            ]}
+          />
+        ) : (
+        <>
+          {/* Summary Cards */}
+          <View style={styles.summaryRow}>
+            <Card style={styles.summaryCard}>
+              <Text style={styles.summaryLabel}>{t('accounts.totalBalance')}</Text>
+              <Text style={[styles.summaryValue, { color: theme.primary }]}>
+                {formatCurrency(totalBankBalance, settings.currencySymbol, locale)}
               </Text>
             </Card>
-          )}
-          {totalOwedToMe > 0 && (
-            <Card style={[styles.summaryCard, !(totalDebt > 0) && styles.fullWidthCard]}>
-              <Text style={styles.summaryLabel}>{t('accounts.owedToMe')}</Text>
+            <Card style={styles.summaryCard}>
+              <Text style={styles.summaryLabel}>{t('accounts.investments')}</Text>
               <Text style={[styles.summaryValue, { color: theme.income }]}>
-                +{formatCurrency(totalOwedToMe, settings.currencySymbol, locale)}
+                {formatCurrency(totalInvested, settings.currencySymbol, locale)}
               </Text>
             </Card>
-          )}
-        </View>
-
-        {/* Bank Accounts Section */}
-        <SectionHeader
-          title={t('accounts.bankAccounts')}
-          onAdd={() => navigation.navigate('AddAccount')}
-          addLabel={t('accounts.addAccount')}
-        />
-        {activeAccounts.length > 0 ? (
-          activeAccounts.map(renderBankAccount)
-        ) : (
-          <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>{t('accounts.noAccounts')}</Text>
-          </Card>
-        )}
-
-        {/* Investments Section */}
-        <SectionHeader
-          title={t('accounts.investments')}
-          onAdd={() => navigation.navigate('AddInvestment')}
-          addLabel={t('accounts.addInvestment')}
-        />
-        {investments.length > 0 ? (
-          investments.map(renderInvestment)
-        ) : (
-          <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>{t('accounts.noInvestments')}</Text>
-          </Card>
-        )}
-
-        {/* Debts Section */}
-        <SectionHeader
-          title={t('accounts.debts')}
-          onAdd={() => navigation.navigate('AddDebt')}
-          addLabel={t('accounts.addDebt')}
-        />
-        {iOweDebts.length > 0 ? (
-          iOweDebts.map((debt) => renderDebt(debt, 'iOwe'))
-        ) : (
-          <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>{t('accounts.noDebts')}</Text>
-          </Card>
-        )}
-
-        {owedToMeDebts.length > 0 && (
-          <>
-            <Text style={styles.subsectionTitle}>{t('accounts.owedToMe')}</Text>
-            {owedToMeDebts.map((debt) => renderDebt(debt, 'owedToMe'))}
-          </>
-        )}
-
-        {/* Archived Accounts */}
-        {archivedAccounts.length > 0 && (
-          <View style={styles.archivedSection}>
-            <Pressable
-              style={styles.archivedHeader}
-              onPress={() => setShowArchived((prev) => !prev)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showArchived }}
-            >
-              <Text style={styles.sectionTitle}>
-                {t('accounts.archivedSection')} ({archivedAccounts.length})
-              </Text>
-              <Ionicons
-                name={showArchived ? 'chevron-up' : 'chevron-down'}
-                size={20}
-                color={theme.textSecondary}
-              />
-            </Pressable>
-            {showArchived && archivedAccounts.map(renderBankAccount)}
           </View>
+
+          <View style={styles.summaryRow}>
+            {totalDebt > 0 && (
+              <Card style={[styles.summaryCard, !(totalOwedToMe > 0) && styles.fullWidthCard]}>
+                <Text style={styles.summaryLabel}>{t('accounts.totalDebt')}</Text>
+                <Text style={[styles.summaryValue, { color: theme.expense }]}>
+                  -{formatCurrency(totalDebt, settings.currencySymbol, locale)}
+                </Text>
+              </Card>
+            )}
+            {totalOwedToMe > 0 && (
+              <Card style={[styles.summaryCard, !(totalDebt > 0) && styles.fullWidthCard]}>
+                <Text style={styles.summaryLabel}>{t('accounts.owedToMe')}</Text>
+                <Text style={[styles.summaryValue, { color: theme.income }]}>
+                  +{formatCurrency(totalOwedToMe, settings.currencySymbol, locale)}
+                </Text>
+              </Card>
+            )}
+          </View>
+
+          {/* Bank Accounts Section */}
+          <SectionHeader
+            title={t('accounts.bankAccounts')}
+            onAdd={() => navigation.navigate('AddAccount')}
+            addLabel={t('accounts.addAccount')}
+          />
+          {activeAccounts.length > 0 ? (
+            activeAccounts.map(renderBankAccount)
+          ) : (
+            <Card style={styles.emptyCard}>
+              <Text style={styles.emptyText}>{t('accounts.noAccounts')}</Text>
+            </Card>
+          )}
+
+          {/* Investments Section */}
+          <SectionHeader
+            title={t('accounts.investments')}
+            onAdd={() => navigation.navigate('AddInvestment')}
+            addLabel={t('accounts.addInvestment')}
+          />
+          {investments.length > 0 ? (
+            investments.map(renderInvestment)
+          ) : (
+            <Card style={styles.emptyCard}>
+              <Text style={styles.emptyText}>{t('accounts.noInvestments')}</Text>
+            </Card>
+          )}
+
+          {/* Debts Section */}
+          <SectionHeader
+            title={t('accounts.debts')}
+            onAdd={() => navigation.navigate('AddDebt')}
+            addLabel={t('accounts.addDebt')}
+          />
+          {iOweDebts.length > 0 ? (
+            iOweDebts.map((debt) => renderDebt(debt, 'iOwe'))
+          ) : (
+            <Card style={styles.emptyCard}>
+              <Text style={styles.emptyText}>{t('accounts.noDebts')}</Text>
+            </Card>
+          )}
+
+          {owedToMeDebts.length > 0 && (
+            <>
+              <Text style={styles.subsectionTitle}>{t('accounts.owedToMe')}</Text>
+              {owedToMeDebts.map((debt) => renderDebt(debt, 'owedToMe'))}
+            </>
+          )}
+
+          {/* Archived Accounts */}
+          {archivedAccounts.length > 0 && (
+            <View style={styles.archivedSection}>
+              <Pressable
+                style={styles.archivedHeader}
+                onPress={() => setShowArchived((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showArchived }}
+              >
+                <Text style={styles.sectionTitle}>
+                  {t('accounts.archivedSection')} ({archivedAccounts.length})
+                </Text>
+                <Ionicons
+                  name={showArchived ? 'chevron-up' : 'chevron-down'}
+                  size={20}
+                  color={theme.textSecondary}
+                />
+              </Pressable>
+              {showArchived && archivedAccounts.map(renderBankAccount)}
+            </View>
+          )}
+        </>
         )}
       </ScrollView>
     </SafeAreaView>

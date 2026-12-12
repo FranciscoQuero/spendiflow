@@ -18,6 +18,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { TransactionItem } from '../components/TransactionItem';
 import { TintedIcon } from '../components/TintedIcon';
+import { EmptyState } from '../components/EmptyState';
 import { Snackbar, consumePendingTransactionUndo } from '../components/Snackbar';
 import { OptionSheet } from '../components/OptionSheet';
 import { useStore } from '../store/useStore';
@@ -143,6 +144,27 @@ export const TransactionsScreen: React.FC = () => {
           </Text>
           <Text style={styles.emptyHint}>{t('transactions.noResultsHint')}</Text>
         </View>
+      );
+    }
+
+    if (transactions.length === 0) {
+      return (
+        <EmptyState
+          icon="receipt-outline"
+          title={t('empty.transactionsTitle')}
+          message={t('empty.transactionsMessage')}
+          primaryAction={{
+            label: t('home.addExpense'),
+            icon: 'remove-circle-outline',
+            onPress: () => navigation.navigate('AddTransaction', { type: 'expense' }),
+          }}
+          secondaryActions={[
+            {
+              label: t('home.addIncome'),
+              onPress: () => navigation.navigate('AddTransaction', { type: 'income' }),
+            },
+          ]}
+        />
       );
     }
 

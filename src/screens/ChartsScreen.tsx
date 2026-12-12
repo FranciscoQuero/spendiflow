@@ -12,11 +12,15 @@ import { PieChart, BarChart, LineChart } from 'react-native-chart-kit';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Card } from '../components/Card';
+import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { OptionSheet, OptionSheetOption } from '../components/OptionSheet';
 import { useTransactions } from '../hooks/useTransactions';
 import { useAccounts } from '../hooks/useAccounts';
 import { useStore } from '../store/useStore';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/types';
 import { useTheme } from '../theme/useTheme';
 import { Theme, hexToRgba } from '../theme/colors';
 import {
@@ -146,6 +150,10 @@ export const ChartsScreen: React.FC = () => {
   const { bankAccounts, investments, debts } = useAccounts();
 
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const hasTransactions = useStore((state) => state.transactions.length > 0);
+  const hasAnyData =
+    hasTransactions || bankAccounts.length > 0 || investments.length > 0 || debts.length > 0;
 
   const periodLabel = useMemo(
     () => formatPeriodLabel(period, anchor, locale),
@@ -291,251 +299,266 @@ export const ChartsScreen: React.FC = () => {
           <Text style={styles.title}>{t('charts.title')}</Text>
         </View>
 
-        {/* View Switcher */}
-        <View style={styles.viewSelector}>
-          <SegmentedControl
-            value={view}
-            onChange={setView}
-            options={[
-              { value: 'flow', label: t('charts.viewFlow') },
-              { value: 'netWorth', label: t('charts.viewNetWorth') },
-            ]}
+        {!hasAnyData ? (
+          <EmptyState
+            icon="pie-chart-outline"
+            title={t('empty.chartsTitle')}
+            message={t('empty.chartsMessage')}
+            primaryAction={{
+              label: t('home.addExpense'),
+              icon: 'remove-circle-outline',
+              onPress: () => navigation.navigate('AddTransaction', { type: 'expense' }),
+            }}
           />
-        </View>
+        ) : (
+        <>
+          {/* View Switcher */}
+          <View style={styles.viewSelector}>
+            <SegmentedControl
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'flow', label: t('charts.viewFlow') },
+                { value: 'netWorth', label: t('charts.viewNetWorth') },
+              ]}
+            />
+          </View>
 
-        {view === 'flow' ? (
-          <>
-            {/* Controles: stepper de período (izquierda) + granularidad y ámbito (derecha) */}
-            <View style={styles.controlsRow}>
-              <View style={styles.stepper}>
-                <Pressable
-                  hitSlop={12}
-                  onPress={goToPreviousPeriod}
-                  style={styles.stepperChevron}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('charts.previousPeriod')}
-                >
-                  <Ionicons name="chevron-back" size={20} color={theme.text} />
-                </Pressable>
-                <Text style={styles.stepperLabel} numberOfLines={1}>
-                  {periodLabel}
+          {view === 'flow' ? (
+            <>
+              {/* Controles: stepper de período (izquierda) + granularidad y ámbito (derecha) */}
+              <View style={styles.controlsRow}>
+                <View style={styles.stepper}>
+                  <Pressable
+                    hitSlop={12}
+                    onPress={goToPreviousPeriod}
+                    style={styles.stepperChevron}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('charts.previousPeriod')}
+                  >
+                    <Ionicons name="chevron-back" size={20} color={theme.text} />
+                  </Pressable>
+                  <Text style={styles.stepperLabel} numberOfLines={1}>
+                    {periodLabel}
+                  </Text>
+                  <Pressable
+                    hitSlop={12}
+                    onPress={goToNextPeriod}
+                    disabled={isCurrentPeriod}
+                    style={styles.stepperChevron}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: isCurrentPeriod }}
+                    accessibilityLabel={t('charts.nextPeriod')}
+                  >
+                    <Ionicons
+                      name="chevron-forward"
+                      size={20}
+                      color={isCurrentPeriod ? theme.border : theme.text}
+                    />
+                  </Pressable>
+                </View>
+
+                <View style={styles.controlsRight}>
+                  <Pressable
+                    style={styles.granularityPill}
+                    onPress={() => setGranularitySheetOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('charts.changeGranularity')}
+                  >
+                    <Text style={styles.granularityPillText}>{currentGranularityLabel}</Text>
+                    <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
+                  </Pressable>
+
+                  <Pressable
+                    style={styles.filterButton}
+                    onPress={() => setScopeSheetOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('charts.openFilters')}
+                  >
+                    <Ionicons
+                      name={scopeFilter !== undefined ? 'funnel' : 'funnel-outline'}
+                      size={18}
+                      color={theme.text}
+                    />
+                    {scopeFilter !== undefined && <View style={styles.filterBadge} />}
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Total Summary */}
+              <Card style={styles.summaryCard}>
+                <Text style={styles.totalLabel}>{t('charts.total')}</Text>
+                <Text style={styles.totalValue}>
+                  {formatCurrency(summary.totalExpenses, settings.currencySymbol, locale)}
                 </Text>
-                <Pressable
-                  hitSlop={12}
-                  onPress={goToNextPeriod}
-                  disabled={isCurrentPeriod}
-                  style={styles.stepperChevron}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: isCurrentPeriod }}
-                  accessibilityLabel={t('charts.nextPeriod')}
-                >
-                  <Ionicons
-                    name="chevron-forward"
-                    size={20}
-                    color={isCurrentPeriod ? theme.border : theme.text}
-                  />
-                </Pressable>
-              </View>
+              </Card>
 
-              <View style={styles.controlsRight}>
-                <Pressable
-                  style={styles.granularityPill}
-                  onPress={() => setGranularitySheetOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('charts.changeGranularity')}
-                >
-                  <Text style={styles.granularityPillText}>{currentGranularityLabel}</Text>
-                  <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
-                </Pressable>
+              {/* Pie Chart */}
+              <Card style={styles.chartCard}>
+                <Text style={styles.chartTitle}>{t('charts.byCategory')}</Text>
+                {summary.totalExpenses > 0 ? (
+                  <View style={styles.pieContainer}>
+                    <PieChart
+                      data={pieData}
+                      width={CHART_WIDTH - 32}
+                      height={200}
+                      chartConfig={{
+                        color: (opacity = 1) => hexToRgba(theme.text, opacity),
+                      }}
+                      accessor="population"
+                      backgroundColor="transparent"
+                      // Sin leyenda, chart-kit coloca el centro en width/4 + paddingLeft:
+                      // este padding lo centra en la tarjeta.
+                      paddingLeft={String((CHART_WIDTH - 32) / 4)}
+                      hasLegend={false}
+                    />
+                  </View>
+                ) : (
+                  <Text style={styles.noDataText}>{t('charts.noData')}</Text>
+                )}
+              </Card>
 
-                <Pressable
-                  style={styles.filterButton}
-                  onPress={() => setScopeSheetOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('charts.openFilters')}
-                >
-                  <Ionicons
-                    name={scopeFilter !== undefined ? 'funnel' : 'funnel-outline'}
-                    size={18}
-                    color={theme.text}
-                  />
-                  {scopeFilter !== undefined && <View style={styles.filterBadge} />}
-                </Pressable>
-              </View>
-            </View>
+              {/* Category Breakdown */}
+              {summary.byCategory.length > 0 && (
+                <Card style={styles.chartCard}>
+                  {summary.byCategory.map((cat, index) => (
+                    <View
+                      key={cat.categoryId}
+                      style={[
+                        styles.categoryRow,
+                        index === summary.byCategory.length - 1 && styles.categoryRowLast,
+                      ]}
+                    >
+                      <View style={styles.categoryInfo}>
+                        <View
+                          style={[styles.categoryDot, { backgroundColor: cat.color }]}
+                        />
+                        <Text style={styles.categoryName}>{getCategoryLabel(cat)}</Text>
+                      </View>
+                      <View style={styles.categoryValues}>
+                        <Text style={styles.categoryAmount}>
+                          {formatCurrency(cat.total, settings.currencySymbol, locale)}
+                        </Text>
+                        <Text style={styles.categoryPercent}>
+                          {formatPercentage(cat.percentage, 1, locale)}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </Card>
+              )}
 
-            {/* Total Summary */}
-            <Card style={styles.summaryCard}>
-              <Text style={styles.totalLabel}>{t('charts.total')}</Text>
-              <Text style={styles.totalValue}>
-                {formatCurrency(summary.totalExpenses, settings.currencySymbol, locale)}
-              </Text>
-            </Card>
-
-            {/* Pie Chart */}
-            <Card style={styles.chartCard}>
-              <Text style={styles.chartTitle}>{t('charts.byCategory')}</Text>
-              {summary.totalExpenses > 0 ? (
-                <View style={styles.pieContainer}>
-                  <PieChart
-                    data={pieData}
+              {/* Bar Chart - Trend */}
+              <Card style={styles.chartCard}>
+                <Text style={styles.chartTitle}>{t('charts.trend')}</Text>
+                {dailyTotals.length > 0 ? (
+                  <BarChart
+                    data={barData}
                     width={CHART_WIDTH - 32}
                     height={200}
+                    yAxisLabel={isCurrencySymbolFirst(locale) ? settings.currencySymbol : ''}
+                    yAxisSuffix={isCurrencySymbolFirst(locale) ? '' : settings.currencySymbol}
                     chartConfig={{
-                      color: (opacity = 1) => hexToRgba(theme.text, opacity),
+                      backgroundColor: theme.card,
+                      backgroundGradientFrom: theme.card,
+                      backgroundGradientTo: theme.card,
+                      decimalPlaces: 0,
+                      color: (opacity = 1) => hexToRgba(theme.expense, opacity),
+                      labelColor: (opacity = 1) => hexToRgba(theme.textSecondary, opacity),
+                      style: {
+                        borderRadius: 16,
+                      },
+                      barPercentage: 0.6,
+                      fillShadowGradientFrom: theme.expense,
+                      fillShadowGradientTo: theme.expense,
+                      fillShadowGradientFromOpacity: 0.9,
+                      fillShadowGradientToOpacity: 0.6,
+                      formatTopBarValue: (value: number) =>
+                        new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value),
                     }}
-                    accessor="population"
-                    backgroundColor="transparent"
-                    // Sin leyenda, chart-kit coloca el centro en width/4 + paddingLeft:
-                    // este padding lo centra en la tarjeta.
-                    paddingLeft={String((CHART_WIDTH - 32) / 4)}
-                    hasLegend={false}
+                    style={styles.barChart}
+                    showValuesOnTopOfBars={trendBuckets.length <= MAX_BARS_WITH_VALUES}
+                    fromZero
                   />
-                </View>
-              ) : (
-                <Text style={styles.noDataText}>{t('charts.noData')}</Text>
-              )}
-            </Card>
-
-            {/* Category Breakdown */}
-            {summary.byCategory.length > 0 && (
-              <Card style={styles.chartCard}>
-                {summary.byCategory.map((cat, index) => (
-                  <View
-                    key={cat.categoryId}
-                    style={[
-                      styles.categoryRow,
-                      index === summary.byCategory.length - 1 && styles.categoryRowLast,
-                    ]}
-                  >
-                    <View style={styles.categoryInfo}>
-                      <View
-                        style={[styles.categoryDot, { backgroundColor: cat.color }]}
-                      />
-                      <Text style={styles.categoryName}>{getCategoryLabel(cat)}</Text>
-                    </View>
-                    <View style={styles.categoryValues}>
-                      <Text style={styles.categoryAmount}>
-                        {formatCurrency(cat.total, settings.currencySymbol, locale)}
-                      </Text>
-                      <Text style={styles.categoryPercent}>
-                        {formatPercentage(cat.percentage, 1, locale)}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
+                ) : (
+                  <Text style={styles.noDataText}>{t('charts.noData')}</Text>
+                )}
               </Card>
-            )}
-
-            {/* Bar Chart - Trend */}
-            <Card style={styles.chartCard}>
-              <Text style={styles.chartTitle}>{t('charts.trend')}</Text>
-              {dailyTotals.length > 0 ? (
-                <BarChart
-                  data={barData}
-                  width={CHART_WIDTH - 32}
-                  height={200}
-                  yAxisLabel={isCurrencySymbolFirst(locale) ? settings.currencySymbol : ''}
-                  yAxisSuffix={isCurrencySymbolFirst(locale) ? '' : settings.currencySymbol}
-                  chartConfig={{
-                    backgroundColor: theme.card,
-                    backgroundGradientFrom: theme.card,
-                    backgroundGradientTo: theme.card,
-                    decimalPlaces: 0,
-                    color: (opacity = 1) => hexToRgba(theme.expense, opacity),
-                    labelColor: (opacity = 1) => hexToRgba(theme.textSecondary, opacity),
-                    style: {
-                      borderRadius: 16,
-                    },
-                    barPercentage: 0.6,
-                    fillShadowGradientFrom: theme.expense,
-                    fillShadowGradientTo: theme.expense,
-                    fillShadowGradientFromOpacity: 0.9,
-                    fillShadowGradientToOpacity: 0.6,
-                    formatTopBarValue: (value: number) =>
-                      new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value),
-                  }}
-                  style={styles.barChart}
-                  showValuesOnTopOfBars={trendBuckets.length <= MAX_BARS_WITH_VALUES}
-                  fromZero
-                />
-              ) : (
-                <Text style={styles.noDataText}>{t('charts.noData')}</Text>
-              )}
-            </Card>
-          </>
-        ) : (
-          <>
-            {/* Net Worth Chart */}
-            <Card style={styles.chartCard}>
-              <Text style={styles.chartTitle}>{t('charts.netWorthChartTitle')}</Text>
-              {netWorthSeries.length > 0 ? (
-                <LineChart
-                  data={netWorthLineData}
-                  width={CHART_WIDTH - 32}
-                  height={200}
-                  yAxisLabel={isCurrencySymbolFirst(locale) ? settings.currencySymbol : ''}
-                  yAxisSuffix={isCurrencySymbolFirst(locale) ? '' : settings.currencySymbol}
-                  chartConfig={{
-                    backgroundColor: theme.card,
-                    backgroundGradientFrom: theme.card,
-                    backgroundGradientTo: theme.card,
-                    decimalPlaces: 0,
-                    color: (opacity = 1) => hexToRgba(theme.primary, opacity),
-                    labelColor: (opacity = 1) => hexToRgba(theme.textSecondary, opacity),
-                    style: {
-                      borderRadius: 16,
-                    },
-                    propsForDots: {
-                      r: '4',
-                      strokeWidth: '2',
-                      stroke: theme.primary,
-                    },
-                  }}
-                  style={styles.barChart}
-                  bezier
-                />
-              ) : (
-                <Text style={styles.noDataText}>{t('charts.netWorthNoData')}</Text>
-              )}
-            </Card>
-
-            {/* Net Worth Monthly List */}
-            {netWorthRows.length > 0 && (
+            </>
+          ) : (
+            <>
+              {/* Net Worth Chart */}
               <Card style={styles.chartCard}>
-                <Text style={styles.chartTitle}>{t('charts.netWorthListTitle')}</Text>
-                {netWorthRows.map((row, index) => (
-                  <View
-                    key={`${row.year}-${row.month}`}
-                    style={[
-                      styles.netWorthRow,
-                      index === netWorthRows.length - 1 && styles.netWorthRowLast,
-                    ]}
-                  >
-                    <Text style={styles.netWorthRowMonth}>
-                      {formatMonthLabel(row.year, row.month, locale)}
-                    </Text>
-                    <View style={styles.netWorthRowValues}>
-                      <Text style={styles.netWorthRowValue}>
-                        {formatCurrency(row.value, settings.currencySymbol, locale)}
+                <Text style={styles.chartTitle}>{t('charts.netWorthChartTitle')}</Text>
+                {netWorthSeries.length > 0 ? (
+                  <LineChart
+                    data={netWorthLineData}
+                    width={CHART_WIDTH - 32}
+                    height={200}
+                    yAxisLabel={isCurrencySymbolFirst(locale) ? settings.currencySymbol : ''}
+                    yAxisSuffix={isCurrencySymbolFirst(locale) ? '' : settings.currencySymbol}
+                    chartConfig={{
+                      backgroundColor: theme.card,
+                      backgroundGradientFrom: theme.card,
+                      backgroundGradientTo: theme.card,
+                      decimalPlaces: 0,
+                      color: (opacity = 1) => hexToRgba(theme.primary, opacity),
+                      labelColor: (opacity = 1) => hexToRgba(theme.textSecondary, opacity),
+                      style: {
+                        borderRadius: 16,
+                      },
+                      propsForDots: {
+                        r: '4',
+                        strokeWidth: '2',
+                        stroke: theme.primary,
+                      },
+                    }}
+                    style={styles.barChart}
+                    bezier
+                  />
+                ) : (
+                  <Text style={styles.noDataText}>{t('charts.netWorthNoData')}</Text>
+                )}
+              </Card>
+
+              {/* Net Worth Monthly List */}
+              {netWorthRows.length > 0 && (
+                <Card style={styles.chartCard}>
+                  <Text style={styles.chartTitle}>{t('charts.netWorthListTitle')}</Text>
+                  {netWorthRows.map((row, index) => (
+                    <View
+                      key={`${row.year}-${row.month}`}
+                      style={[
+                        styles.netWorthRow,
+                        index === netWorthRows.length - 1 && styles.netWorthRowLast,
+                      ]}
+                    >
+                      <Text style={styles.netWorthRowMonth}>
+                        {formatMonthLabel(row.year, row.month, locale)}
                       </Text>
-                      {row.diff !== undefined && (
-                        <Text
-                          style={[
-                            styles.netWorthRowDiff,
-                            row.diff >= 0 ? styles.incomeValue : styles.expenseValue,
-                          ]}
-                        >
-                          {row.diff >= 0 ? '+' : ''}
-                          {formatCurrency(row.diff, settings.currencySymbol, locale)}
+                      <View style={styles.netWorthRowValues}>
+                        <Text style={styles.netWorthRowValue}>
+                          {formatCurrency(row.value, settings.currencySymbol, locale)}
                         </Text>
-                      )}
+                        {row.diff !== undefined && (
+                          <Text
+                            style={[
+                              styles.netWorthRowDiff,
+                              row.diff >= 0 ? styles.incomeValue : styles.expenseValue,
+                            ]}
+                          >
+                            {row.diff >= 0 ? '+' : ''}
+                            {formatCurrency(row.diff, settings.currencySymbol, locale)}
+                          </Text>
+                        )}
+                      </View>
                     </View>
-                  </View>
-                ))}
-              </Card>
-            )}
-          </>
+                  ))}
+                </Card>
+              )}
+            </>
+          )}
+        </>
         )}
       </ScrollView>
 

@@ -626,4 +626,12 @@ export default {
     november: 'November',
     december: 'December',
   },
+  empty: {
+    transactionsTitle: 'No transactions yet',
+    transactionsMessage: 'Log your first expense or income and your full history will show up here.',
+    accountsTitle: 'All your accounts in one place',
+    accountsMessage: 'Add your bank account or cash to see your balance and net worth. You can also track investments and debts.',
+    chartsTitle: 'Your charts will appear here',
+    chartsMessage: 'Once you log expenses and income, you will see where your money goes and how it changes month by month.',
+  },
 };

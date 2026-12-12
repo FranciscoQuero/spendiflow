@@ -10,3 +10,4 @@ export { FormScrollView } from './FormScrollView';
 export { TintedIcon } from './TintedIcon';
 export { Badge } from './Badge';
 export { OptionSheet } from './OptionSheet';
+export { EmptyState } from './EmptyState';

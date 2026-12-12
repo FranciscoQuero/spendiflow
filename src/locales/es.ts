@@ -627,4 +627,12 @@ export default {
     november: 'Noviembre',
     december: 'Diciembre',
   },
+  empty: {
+    transactionsTitle: 'Aún no hay movimientos',
+    transactionsMessage: 'Apunta tu primer gasto o ingreso y aquí verás todo tu historial.',
+    accountsTitle: 'Tus cuentas, en un solo sitio',
+    accountsMessage: 'Añade tu cuenta bancaria o tu efectivo para ver tu saldo y tu patrimonio. También puedes registrar inversiones y deudas.',
+    chartsTitle: 'Tus gráficas aparecerán aquí',
+    chartsMessage: 'Cuando apuntes gastos e ingresos verás en qué se va tu dinero y cómo evoluciona mes a mes.',
+  },
 };
