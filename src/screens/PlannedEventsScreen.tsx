@@ -37,6 +37,7 @@ import { useSubmitLock } from '../hooks/useSubmitLock';
 import { groupPlannedEvents } from '../utils/plannedEvents';
 import { t } from '../locales/i18n';
 import { PlannedEvent } from '../types';
+import { BACK_ICON, USE_FAB } from '../utils/platformUI';
 
 interface Section {
   key: 'overdue' | 'upcoming' | 'completed';
@@ -340,10 +341,22 @@ export const PlannedEventsScreen: React.FC = () => {
           accessibilityLabel={t('common.back')}
           hitSlop={4}
         >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
+          <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('plannedEvents.title')}</Text>
-        <View style={styles.backButton} />
+        {!USE_FAB && plannedEvents.length > 0 ? (
+          <Pressable
+            onPress={openCreateModal}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('plannedEvents.createButton')}
+            hitSlop={4}
+          >
+            <Ionicons name="add" size={28} color={theme.primary} />
+          </Pressable>
+        ) : (
+          <View style={styles.backButton} />
+        )}
       </View>
 
       <SectionList
@@ -358,7 +371,7 @@ export const PlannedEventsScreen: React.FC = () => {
         stickySectionHeadersEnabled={false}
       />
 
-      {plannedEvents.length > 0 && (
+      {USE_FAB && plannedEvents.length > 0 && (
         <Pressable
           style={styles.fab}
           onPress={openCreateModal}

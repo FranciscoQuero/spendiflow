@@ -22,6 +22,7 @@ import { Theme, hexToRgba } from '../theme/colors';
 import { formatCurrency, parseAmount, formatAmountForInput } from '../utils/formatters';
 import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
+import { BACK_ICON, USE_FAB } from '../utils/platformUI';
 
 /** Valor centinela del OptionSheet de subcategoría para "toda la categoría" (subcategoryId undefined). */
 const ALL_SUBCATEGORIES = '__all__';
@@ -277,10 +278,22 @@ export const BudgetsScreen: React.FC = () => {
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
         >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
+          <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('budgets.title')}</Text>
-        <View style={styles.backButton} />
+        {!USE_FAB && sortedLines.length > 0 ? (
+          <Pressable
+            onPress={startAddFlow}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('budgets.createButton')}
+            hitSlop={4}
+          >
+            <Ionicons name="add" size={28} color={theme.primary} />
+          </Pressable>
+        ) : (
+          <View style={styles.backButton} />
+        )}
       </View>
 
       <ScrollView
@@ -441,7 +454,7 @@ export const BudgetsScreen: React.FC = () => {
         )}
       </ScrollView>
 
-      {sortedLines.length > 0 && (
+      {USE_FAB && sortedLines.length > 0 && (
         <Pressable
           style={styles.fab}
           onPress={startAddFlow}

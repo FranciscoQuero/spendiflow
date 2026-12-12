@@ -35,6 +35,7 @@ import {
 import { investmentTypeI18nKey } from '../utils/investmentTypes';
 import { t } from '../locales/i18n';
 import { Debt } from '../types';
+import { BACK_ICON } from '../utils/platformUI';
 
 /**
  * Solo permite dígitos, coma y punto (y un "-" inicial si `allowNegative`),
@@ -423,7 +424,7 @@ export const MonthCloseScreen: React.FC = () => {
           accessibilityLabel={t('common.back')}
           hitSlop={4}
         >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
+          <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {phase === 'entry' ? headerTitle : t('monthClose.summaryTitle')}

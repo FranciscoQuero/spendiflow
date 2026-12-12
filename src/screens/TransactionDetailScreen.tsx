@@ -19,6 +19,7 @@ import { Theme } from '../theme/colors';
 import { formatCurrency, formatDateLong } from '../utils/formatters';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
+import { BACK_ICON } from '../utils/platformUI';
 
 type RouteProps = RouteProp<RootStackParamList, 'TransactionDetail'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -55,7 +56,7 @@ export const TransactionDetailScreen: React.FC = () => {
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
         >
-            <Ionicons name="arrow-back" size={24} color={theme.text} />
+            <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
           </Pressable>
         </View>
         <View style={styles.notFound}>
@@ -135,7 +136,7 @@ export const TransactionDetailScreen: React.FC = () => {
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
         >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
+          <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{headerTitle}</Text>
         <View style={styles.headerActions}>

@@ -22,6 +22,7 @@ import {
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { RecurringRule, TransactionType } from '../types';
+import { BACK_ICON, USE_FAB } from '../utils/platformUI';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -168,10 +169,22 @@ export const RecurringListScreen: React.FC = () => {
           accessibilityLabel={t('common.back')}
           hitSlop={4}
         >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
+          <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('recurring.title')}</Text>
-        <View style={styles.backButton} />
+        {!USE_FAB && recurringRules.length > 0 ? (
+          <Pressable
+            onPress={() => navigation.navigate('AddRecurring', undefined)}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('recurring.createButton')}
+            hitSlop={4}
+          >
+            <Ionicons name="add" size={28} color={theme.primary} />
+          </Pressable>
+        ) : (
+          <View style={styles.backButton} />
+        )}
       </View>
 
       <FlatList
@@ -184,7 +197,7 @@ export const RecurringListScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       />
 
-      {recurringRules.length > 0 && (
+      {USE_FAB && recurringRules.length > 0 && (
         <Pressable
           style={styles.fab}
           onPress={() => navigation.navigate('AddRecurring', undefined)}

@@ -31,6 +31,7 @@ import {
 import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
+import { BACK_ICON } from '../utils/platformUI';
 
 type RouteProps = RouteProp<RootStackParamList, 'ProvisionDetail'>;
 
@@ -77,7 +78,7 @@ export const ProvisionDetailScreen: React.FC = () => {
             accessibilityLabel={t('common.back')}
             hitSlop={4}
           >
-            <Ionicons name="arrow-back" size={24} color={theme.text} />
+            <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
           </Pressable>
         </View>
         <View style={styles.notFound}>
@@ -197,7 +198,7 @@ export const ProvisionDetailScreen: React.FC = () => {
           accessibilityLabel={t('common.back')}
           hitSlop={4}
         >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
+          <Ionicons name={BACK_ICON} size={BACK_ICON === 'chevron-back' ? 28 : 24} color={theme.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{provision.name}</Text>
         <Pressable
