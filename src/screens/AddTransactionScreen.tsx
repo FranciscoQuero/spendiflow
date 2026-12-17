@@ -28,9 +28,12 @@ import {
   getDateISO,
   formatDateLong,
   formatAmountForInput,
+  formatCurrency,
 } from '../utils/formatters';
 import { useSubmitLock } from '../hooks/useSubmitLock';
 import { rankCategoriesByUsage, suggestFromConcept, ConceptSuggestion } from '../utils/suggestions';
+import { getTransferNetWorthEffect } from '../utils/ownership';
+import { SharedAmountHint } from '../components/SharedAmountHint';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { TransactionScope } from '../types';
@@ -322,6 +325,15 @@ export const AddTransactionScreen: React.FC = () => {
     ? parseNumber(amount) > 0 && !!accountId && !!toAccountId && accountId !== toAccountId
     : parseNumber(amount) > 0 && !!selectedCategoryId;
 
+  const transferEffect = isTransfer
+    ? getTransferNetWorthEffect(
+        parseNumber(amount),
+        accountId ?? undefined,
+        toAccountId ?? undefined,
+        bankAccounts
+      )
+    : 0;
+
   const saveButtonStyle = isTransfer
     ? styles.transferButton
     : isExpense
@@ -361,6 +373,23 @@ export const AddTransactionScreen: React.FC = () => {
             type={isTransfer ? 'transfer' : type === 'income' ? 'income' : 'expense'}
             autoFocus={!isEditing}
           />
+          {!isTransfer && (
+            <SharedAmountHint
+              amount={parseNumber(amount)}
+              share={bankAccounts.find((a) => a.id === accountId)?.ownershipShare}
+            />
+          )}
+          {transferEffect !== 0 && (
+            <Text style={styles.transferHint}>
+              {t('addTransaction.transferEffect', {
+                amount: `${transferEffect > 0 ? '+' : ''}${formatCurrency(
+                  transferEffect,
+                  settings.currencySymbol,
+                  locale
+                )}`,
+              })}
+            </Text>
+          )}
 
           {/* Concept Input */}
           <View style={styles.inputContainer}>
@@ -713,6 +742,14 @@ export const AddTransactionScreen: React.FC = () => {
 };
 
 const makeStyles = (theme: Theme) => StyleSheet.create({
+  transferHint: {
+    fontSize: 13,
+    color: theme.textSecondary,
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 16,
+    fontVariant: ['tabular-nums'],
+  },
   safeArea: {
     flex: 1,
     backgroundColor: theme.background,

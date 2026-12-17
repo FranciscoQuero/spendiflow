@@ -39,11 +39,11 @@ describe('getAccountBalance', () => {
       ],
     });
 
-    expect(getAccountBalance(account)).toBe(100);
+    expect(getAccountBalance(account, [])).toBe(100);
   });
 
   it('returns 0 when there is no balance history', () => {
-    expect(getAccountBalance(makeAccount())).toBe(0);
+    expect(getAccountBalance(makeAccount(), [])).toBe(0);
   });
 });
 
@@ -81,14 +81,14 @@ describe('getAvailableBalance', () => {
     ];
 
     // 1000 - floor(200) - provisioned(300 - 50 = 250) = 550
-    expect(getAvailableBalance(account, provisions)).toBe(550);
+    expect(getAvailableBalance(account, provisions, [])).toBe(550);
   });
 
   it('treats a missing floor as 0', () => {
     const account = makeAccount({
       balanceHistory: [{ id: 'b1', amount: 500, date: '2026-01-01' }],
     });
-    expect(getAvailableBalance(account, [])).toBe(500);
+    expect(getAvailableBalance(account, [], [])).toBe(500);
   });
 });
 
@@ -137,7 +137,7 @@ describe('getNetWorth', () => {
     // - iOwe outstanding: 800
     // + owedToMe outstanding: 300
     // = 500 + 300 - 800 + 300 = 300
-    expect(getNetWorth(accounts, investments, debts)).toBe(300);
+    expect(getNetWorth(accounts, investments, debts, [])).toBe(300);
   });
 });
 

@@ -8,10 +8,11 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PieChart, BarChart, LineChart } from 'react-native-chart-kit';
+import { BarChart, LineChart } from 'react-native-chart-kit';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Card } from '../components/Card';
+import { CategoryPie } from '../components/CategoryPie';
 import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { OptionSheet, OptionSheetOption } from '../components/OptionSheet';
@@ -38,6 +39,7 @@ import { t } from '../locales/i18n';
 
 /** Por encima de este número de barras no se pintan los valores encima (se solapan). */
 const MAX_BARS_WITH_VALUES = 7;
+const PIE_SIZE = 180;
 
 interface TrendBucket {
   label: string;
@@ -146,7 +148,7 @@ export const ChartsScreen: React.FC = () => {
   const [granularitySheetOpen, setGranularitySheetOpen] = useState(false);
   const [scopeSheetOpen, setScopeSheetOpen] = useState(false);
   const settings = useStore((state) => state.settings);
-  const { getPeriodSummary, getDailyTotals } = useTransactions();
+  const { transactions, getPeriodSummary, getDailyTotals } = useTransactions();
   const { bankAccounts, investments, debts } = useAccounts();
 
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
@@ -220,19 +222,15 @@ export const ChartsScreen: React.FC = () => {
     return settings.language === 'en' ? cat.categoryNameEn || cat.categoryName : cat.categoryName;
   };
 
-  const pieData = useMemo(() => {
-    if (summary.byCategory.length === 0) {
-      return [{ name: t('charts.noData'), population: 1, color: theme.textSecondary, legendFontColor: theme.textSecondary }];
-    }
-    return summary.byCategory.map((cat) => ({
-      name: getCategoryLabel(cat),
-      population: cat.total,
-      color: cat.color,
-      legendFontColor: theme.text,
-      legendFontSize: 12,
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary.byCategory, theme, settings.language]);
+  const openCategory = (cat: CategoryTotal) => {
+    Haptics.selectionAsync();
+    navigation.navigate('CategoryDetail', {
+      categoryId: cat.categoryId,
+      period,
+      anchor: anchor.toISOString(),
+      scope: scopeFilter,
+    });
+  };
 
   const trendBuckets = useMemo(
     () => buildTrendBuckets(dailyTotals, period, anchor, locale),
@@ -257,8 +255,8 @@ export const ChartsScreen: React.FC = () => {
   }, [trendBuckets]);
 
   const netWorthSeries = useMemo(
-    () => computeMonthlyNetWorthSeries(bankAccounts, investments, debts),
-    [bankAccounts, investments, debts]
+    () => computeMonthlyNetWorthSeries(bankAccounts, investments, debts, transactions),
+    [bankAccounts, investments, debts, transactions]
   );
 
   const netWorthLineData = useMemo(
@@ -396,21 +394,13 @@ export const ChartsScreen: React.FC = () => {
               {/* Pie Chart */}
               <Card style={styles.chartCard}>
                 <Text style={styles.chartTitle}>{t('charts.byCategory')}</Text>
-                {summary.totalExpenses > 0 ? (
+                {summary.byCategory.length > 0 ? (
                   <View style={styles.pieContainer}>
-                    <PieChart
-                      data={pieData}
-                      width={CHART_WIDTH - 32}
-                      height={200}
-                      chartConfig={{
-                        color: (opacity = 1) => hexToRgba(theme.text, opacity),
-                      }}
-                      accessor="population"
-                      backgroundColor="transparent"
-                      // Sin leyenda, chart-kit coloca el centro en width/4 + paddingLeft:
-                      // este padding lo centra en la tarjeta.
-                      paddingLeft={String((CHART_WIDTH - 32) / 4)}
-                      hasLegend={false}
+                    <CategoryPie
+                      data={summary.byCategory}
+                      size={PIE_SIZE}
+                      accessibilityLabel={t('charts.byCategory')}
+                      onSelect={openCategory}
                     />
                   </View>
                 ) : (
@@ -422,18 +412,22 @@ export const ChartsScreen: React.FC = () => {
               {summary.byCategory.length > 0 && (
                 <Card style={styles.chartCard}>
                   {summary.byCategory.map((cat, index) => (
-                    <View
+                    <Pressable
                       key={cat.categoryId}
-                      style={[
+                      style={({ pressed }) => [
                         styles.categoryRow,
                         index === summary.byCategory.length - 1 && styles.categoryRowLast,
+                        pressed && styles.categoryRowPressed,
                       ]}
+                      onPress={() => openCategory(cat)}
+                      accessibilityRole="button"
+                      accessibilityHint={t('charts.openCategoryHint')}
                     >
                       <View style={styles.categoryInfo}>
                         <View
                           style={[styles.categoryDot, { backgroundColor: cat.color }]}
                         />
-                        <Text style={styles.categoryName}>{getCategoryLabel(cat)}</Text>
+                        <Text style={styles.categoryName} numberOfLines={1}>{getCategoryLabel(cat)}</Text>
                       </View>
                       <View style={styles.categoryValues}>
                         <Text style={styles.categoryAmount}>
@@ -443,7 +437,8 @@ export const ChartsScreen: React.FC = () => {
                           {formatPercentage(cat.percentage, 1, locale)}
                         </Text>
                       </View>
-                    </View>
+                      <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+                    </Pressable>
                   ))}
                 </Card>
               )}
@@ -692,6 +687,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   pieContainer: {
     alignItems: 'center',
+    paddingBottom: 8,
   },
   noDataText: {
     textAlign: 'center',
@@ -709,7 +705,11 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   categoryRowLast: {
     borderBottomWidth: 0,
   },
+  categoryRowPressed: {
+    opacity: 0.6,
+  },
   categoryInfo: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -720,11 +720,14 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     marginRight: 12,
   },
   categoryName: {
+    flexShrink: 1,
     fontSize: 15,
     color: theme.text,
   },
   categoryValues: {
     alignItems: 'flex-end',
+    marginLeft: 12,
+    marginRight: 8,
   },
   categoryAmount: {
     fontSize: 15,

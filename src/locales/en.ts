@@ -41,6 +41,10 @@ export default {
 
   // Transactions
   transactions: {
+    ofTotal: 'of %{amount}',
+    totalAmount: 'Total amount',
+    totalAmountValue: '%{amount} (%{percent}% counts as yours)',
+    netWorthEffect: 'Effect on your net worth',
     title: 'Transactions',
     expense: 'Expense',
     income: 'Income',
@@ -69,6 +73,7 @@ export default {
 
   // Add Transaction
   addTransaction: {
+    transferEffect: 'Effect on your net worth: %{amount}',
     addExpense: 'Add expense',
     addIncome: 'Add income',
     addTransfer: 'Add transfer',
@@ -157,6 +162,7 @@ export default {
 
   // Charts
   charts: {
+    openCategoryHint: 'Opens the transactions and monthly trend for this category',
     title: 'Charts',
     week: 'Week',
     month: 'Month',
@@ -183,7 +189,19 @@ export default {
   },
 
   // Accounts
+  categoryDetail: {
+    vsPrevious: 'vs. previous period',
+    monthlyTrend: 'Monthly trend',
+    monthlyAverage: 'Average of full months: %{amount}',
+    transactions: 'Transactions (%{count})',
+  },
   accounts: {
+    mySharePercent: 'Your share (%{percent}%)',
+    totalAccountBalance: 'Total account balance',
+    lastDeclared: 'Last declared balance',
+    declaredOn: 'Balance declared on %{date}',
+    movementsSince: 'Transactions since then',
+    sharedHint: 'Shared account: %{amount} counts as yours (%{percent}%)',
     title: 'Accounts & Assets',
     bankAccounts: 'Bank accounts',
     investments: 'Investments',
@@ -228,7 +246,6 @@ export default {
     ownershipShare: 'Ownership share',
     ownershipSharePlaceholder: '100',
     available: 'Available',
-    myShare: 'Your share',
     archived: 'Archived',
     archivedSection: 'Archived',
     archiveAccount: 'Archive account',

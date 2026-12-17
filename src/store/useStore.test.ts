@@ -370,3 +370,28 @@ describe('updateSubcategory', () => {
     expect(otherSubcategory.name).toBe('Luz');
   });
 });
+
+describe('deleteBankAccount con cuenta compartida', () => {
+  it('guarda la titularidad en sus movimientos para no cambiar el histórico', () => {
+    const id = useStore.getState().addBankAccount({
+      name: 'BBVA',
+      bankName: 'BBVA',
+      role: 'shared',
+      ownershipShare: 0.5,
+      archived: false,
+    });
+    const txId = useStore.getState().addTransaction({
+      type: 'expense',
+      amount: 50,
+      concept: 'Compra',
+      accountId: id,
+      scope: 'personal',
+      date: '2026-02-10T12:00:00.000Z',
+      month: 2,
+      year: 2026,
+    });
+    useStore.getState().deleteBankAccount(id);
+    const saved = useStore.getState().transactions.find((t) => t.id === txId);
+    expect(saved).toMatchObject({ amount: 50, ownershipShare: 0.5 });
+  });
+});

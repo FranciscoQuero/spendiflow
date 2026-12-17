@@ -5,6 +5,7 @@ import { Transaction, Category } from '../types';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
 import { formatCurrency, formatRelativeDate } from '../utils/formatters';
+import { getMyTransactionAmount, getTransactionShare } from '../utils/ownership';
 import { useStore } from '../store/useStore';
 import { t } from '../locales/i18n';
 import { TintedIcon } from './TintedIcon';
@@ -117,15 +118,23 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
         </Text>
       </View>
 
-      <Text
-        style={[
-          styles.amount,
-          isExpense ? styles.expense : styles.income,
-        ]}
-      >
-        {isExpense ? '-' : '+'}
-        {formatCurrency(transaction.amount, settings.currencySymbol, locale)}
-      </Text>
+      <View style={styles.amountColumn}>
+        <Text style={[styles.amount, isExpense ? styles.expense : styles.income]}>
+          {isExpense ? '-' : '+'}
+          {formatCurrency(
+            getMyTransactionAmount(transaction, bankAccounts),
+            settings.currencySymbol,
+            locale
+          )}
+        </Text>
+        {getTransactionShare(transaction, bankAccounts) !== 1 && (
+          <Text style={styles.fullAmount}>
+            {t('transactions.ofTotal', {
+              amount: formatCurrency(transaction.amount, settings.currencySymbol, locale),
+            })}
+          </Text>
+        )}
+      </View>
     </Pressable>
   );
 };
@@ -163,6 +172,16 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   amount: {
     fontSize: 16,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  amountColumn: {
+    alignItems: 'flex-end',
+    marginLeft: 12,
+  },
+  fullAmount: {
+    fontSize: 12,
+    color: theme.textSecondary,
+    marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
   expense: {

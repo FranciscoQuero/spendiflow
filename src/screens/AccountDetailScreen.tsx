@@ -22,13 +22,16 @@ import { TintedIcon } from '../components/TintedIcon';
 import { useStore } from '../store/useStore';
 import {
   getAccountBalance,
-  getAvailableBalance,
+  getMyAvailableBalance,
+  getMyShareBalance,
   getProvisionBalance,
 } from '../hooks/useAccounts';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
-import { formatCurrency, formatDate, parseAmount, getDateISO } from '../utils/formatters';
+import { formatCurrency, formatDate, roundMoney, parseAmount, getDateISO } from '../utils/formatters';
 import { useSubmitLock } from '../hooks/useSubmitLock';
+import { SharedAmountHint } from '../components/SharedAmountHint';
+import { getLastDeclaredEntry } from '../utils/reconciliation';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { BACK_ICON } from '../utils/platformUI';
@@ -63,6 +66,7 @@ export const AccountDetailScreen: React.FC = () => {
 
   const bankAccounts = useStore((state) => state.bankAccounts);
   const provisions = useStore((state) => state.provisions);
+  const transactions = useStore((state) => state.transactions);
   const deleteBankAccount = useStore((state) => state.deleteBankAccount);
   const updateBankAccount = useStore((state) => state.updateBankAccount);
   const addBalanceEntry = useStore((state) => state.addBalanceEntry);
@@ -108,8 +112,13 @@ export const AccountDetailScreen: React.FC = () => {
     );
   }
 
-  const currentBalance = getAccountBalance(account);
-  const availableBalance = getAvailableBalance(account, provisions);
+  const currentBalance = getAccountBalance(account, transactions);
+  const myBalance = getMyShareBalance(account, transactions);
+  const availableBalance = getMyAvailableBalance(account, provisions, transactions);
+  const isShared = account.ownershipShare < 1;
+  const sharePercent = Math.round(account.ownershipShare * 100);
+  const lastDeclared = getLastDeclaredEntry(account);
+  const movementsSince = lastDeclared ? roundMoney(currentBalance - lastDeclared.amount) : 0;
   const hasFloorOrProvisions = (account.floor ?? 0) > 0 || accountProvisions.length > 0;
 
   const handleDelete = () => {
@@ -223,10 +232,20 @@ export const AccountDetailScreen: React.FC = () => {
         <Card style={styles.balanceCard}>
           <Badge label={roleLabel(account.role)} color={theme.primary} style={styles.roleBadgeSpacing} />
           <Text style={styles.bankName}>{account.bankName}</Text>
-          <Text style={styles.balanceLabel}>{t('accounts.balance')}</Text>
-          <Text style={styles.balanceValue}>
-            {formatCurrency(currentBalance, settings.currencySymbol, locale)}
+          <Text style={styles.balanceLabel}>
+            {isShared
+              ? t('accounts.mySharePercent', { percent: sharePercent })
+              : t('accounts.balance')}
           </Text>
+          <Text style={styles.balanceValue}>
+            {formatCurrency(myBalance, settings.currencySymbol, locale)}
+          </Text>
+          {isShared && (
+            <Text style={styles.availableText}>
+              {t('accounts.totalAccountBalance')}:{' '}
+              {formatCurrency(currentBalance, settings.currencySymbol, locale)}
+            </Text>
+          )}
 
           {hasFloorOrProvisions && (
             <Text style={styles.availableText}>
@@ -256,11 +275,30 @@ export const AccountDetailScreen: React.FC = () => {
               </Text>
             </View>
           )}
-          {account.ownershipShare < 1 && (
+          {lastDeclared && movementsSince !== 0 && (
+            <>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>
+                  {t('accounts.declaredOn', { date: formatDate(lastDeclared.date, locale) })}
+                </Text>
+                <Text style={styles.detailValue}>
+                  {formatCurrency(lastDeclared.amount, settings.currencySymbol, locale)}
+                </Text>
+              </View>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>{t('accounts.movementsSince')}</Text>
+                <Text style={styles.detailValue}>
+                  {movementsSince > 0 ? '+' : ''}
+                  {formatCurrency(movementsSince, settings.currencySymbol, locale)}
+                </Text>
+              </View>
+            </>
+          )}
+          {isShared && (
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>{t('accounts.ownershipShare')}</Text>
               <Text style={styles.detailValue}>
-                {Math.round(account.ownershipShare * 100)}%
+                {sharePercent}%
               </Text>
             </View>
           )}
@@ -334,13 +372,13 @@ export const AccountDetailScreen: React.FC = () => {
         </Card>
 
         {/* Balance History */}
-        <Text style={styles.sectionTitle}>{t('accounts.balanceHistory')}</Text>
+        <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>{t('accounts.balanceHistory')}</Text>
         <Card>
           {sortedHistory.length > 0 ? (
             sortedHistory.map((entry, index) => (
               <View key={entry.id}>
                 <View style={styles.historyRow}>
-                  <View>
+                  <View style={styles.historyInfo}>
                     <Text style={styles.historyDate}>
                       {formatDate(entry.date, locale)}
                     </Text>
@@ -426,6 +464,7 @@ export const AccountDetailScreen: React.FC = () => {
                 allowNegative
                 accessibilityLabel={t('accounts.newBalance')}
               />
+              <SharedAmountHint amount={parseAmount(newBalance)} share={account.ownershipShare} />
               <Text style={styles.inputLabel}>{t('addTransaction.note')}</Text>
               <TextInput
                 style={styles.input}
@@ -554,6 +593,9 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     color: theme.text,
     marginBottom: 12,
   },
+  sectionTitleSpaced: {
+    marginTop: 24,
+  },
   sectionAddButton: {
     padding: 2,
   },
@@ -593,6 +635,10 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 12,
+  },
+  historyInfo: {
+    flex: 1,
+    marginRight: 12,
   },
   historyDate: {
     fontSize: 15,

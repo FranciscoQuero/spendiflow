@@ -290,7 +290,7 @@ export const ProvisionDetailScreen: React.FC = () => {
             [...provision.entries].reverse().map((entry, index) => (
               <View key={entry.id}>
                 <View style={styles.historyRow}>
-                  <View>
+                  <View style={styles.historyInfo}>
                     <Text style={styles.historyDate}>{formatDate(entry.date, locale)}</Text>
                     {entry.note && <Text style={styles.historyNote}>{entry.note}</Text>}
                   </View>
@@ -539,6 +539,10 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 12,
+  },
+  historyInfo: {
+    flex: 1,
+    marginRight: 12,
   },
   historyDate: {
     fontSize: 15,

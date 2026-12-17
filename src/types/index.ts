@@ -40,6 +40,11 @@ export interface Transaction {
    * resúmenes ni presupuestos.
    */
   isAdjustment?: boolean;
+  /**
+   * Titularidad de la cuenta en el momento de borrarla. Solo existe si la
+   * cuenta era compartida y ya no está; con la cuenta viva manda la suya.
+   */
+  ownershipShare?: number;
   createdAt: string;
 }
 

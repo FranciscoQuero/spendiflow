@@ -1,4 +1,5 @@
-import { BankAccount, Investment, Debt } from '../types';
+import { BankAccount, Investment, Debt, Transaction } from '../types';
+import { getBalanceAsOf } from './reconciliation';
 
 export interface MonthlyNetWorthPoint {
   year: number;
@@ -21,7 +22,7 @@ const monthFromIndex = (index: number): { year: number; month: number } => ({
 });
 
 /**
- * Valor de una serie histórica (saldos de cuenta o valores de inversión) a
+ * Valor de una serie histórica (p. ej. valores de inversión) a
  * fecha de fin de mes: la entrada con la fecha más reciente que no supere
  * `cutoff`. Si no hay ninguna entrada anterior o igual a `cutoff`, arrastra
  * un 0 (todavía no existía dato para esa cuenta/inversión en ese mes).
@@ -54,7 +55,7 @@ const outstandingDebtAsOf = (debt: Debt, cutoff: Date): number => {
 
 /**
  * Serie mensual del patrimonio neto (cuentas activas ponderadas por
- * titularidad + inversiones - deudas que debo + deudas que me deben), desde
+ * titularidad, con sus movimientos, + inversiones - deudas que debo + deudas que me deben), desde
  * el mes calendario más antiguo con algún dato real hasta el mes actual,
  * limitada a como máximo `monthsBack` meses (los más recientes).
  *
@@ -65,6 +66,7 @@ export const computeMonthlyNetWorthSeries = (
   accounts: BankAccount[],
   investments: Investment[],
   debts: Debt[],
+  transactions: Transaction[],
   monthsBack: number = DEFAULT_MONTHS_BACK,
   referenceDate: Date = new Date()
 ): MonthlyNetWorthPoint[] => {
@@ -84,14 +86,20 @@ export const computeMonthlyNetWorthSeries = (
   // Si el rango supera monthsBack, nos quedamos con los meses más recientes.
   const clampedStartIndex = Math.max(startIndex, endIndex - monthsBack + 1);
 
+  const today = new Date(referenceDate);
+  today.setHours(23, 59, 59, 999);
+
   const points: MonthlyNetWorthPoint[] = [];
   for (let idx = clampedStartIndex; idx <= endIndex; idx++) {
     const { year, month } = monthFromIndex(idx);
     const cutoff = endOfMonth(year, month);
 
+    // En el mes en curso no se cuentan movimientos con fecha futura, para que
+    // el último punto coincida con el patrimonio actual (getNetWorth).
+    const balanceCutoff = cutoff.getTime() < today.getTime() ? cutoff : today;
     const accountsTotal = activeAccounts.reduce(
       (sum, a) =>
-        sum + valueAsOf(a.balanceHistory, cutoff, (e) => e.amount) * a.ownershipShare,
+        sum + getBalanceAsOf(a, transactions, balanceCutoff) * a.ownershipShare,
       0
     );
 

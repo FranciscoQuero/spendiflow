@@ -19,6 +19,7 @@ import {
   MonthCloseScreen,
   PlannedEventsScreen,
   BudgetsScreen,
+  CategoryDetailScreen,
 } from '../screens';
 import { RootStackParamList } from './types';
 
@@ -52,6 +53,7 @@ export const RootNavigator: React.FC = () => {
         <Stack.Screen name="MonthClose" component={MonthCloseScreen} />
         <Stack.Screen name="PlannedEvents" component={PlannedEventsScreen} />
         <Stack.Screen name="Budgets" component={BudgetsScreen} />
+        <Stack.Screen name="CategoryDetail" component={CategoryDetailScreen} />
       </Stack.Group>
     </Stack.Navigator>
   );

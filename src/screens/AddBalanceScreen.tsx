@@ -20,6 +20,8 @@ import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
 import { parseAmount, getDateISO, formatCurrency } from '../utils/formatters';
+import { getAccountBalance } from '../hooks/useAccounts';
+import { SharedAmountHint } from '../components/SharedAmountHint';
 import { useSubmitLock } from '../hooks/useSubmitLock';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
@@ -32,6 +34,7 @@ export const AddBalanceScreen: React.FC = () => {
 
   const navigation = useNavigation<NavigationProp>();
   const bankAccounts = useStore((state) => state.bankAccounts);
+  const transactions = useStore((state) => state.transactions);
   const addBalanceEntry = useStore((state) => state.addBalanceEntry);
   const settings = useStore((state) => state.settings);
   const locale = settings.language === 'es' ? 'es-ES' : 'en-US';
@@ -130,7 +133,6 @@ export const AddBalanceScreen: React.FC = () => {
         {/* Account Selection */}
         <Text style={styles.label}>{t('accounts.selectAccount')}</Text>
         {activeAccounts.map((account) => {
-          const lastBalance = account.balanceHistory[account.balanceHistory.length - 1];
           return (
             <Card
               key={account.id}
@@ -150,9 +152,9 @@ export const AddBalanceScreen: React.FC = () => {
                 <Text style={styles.accountName}>{account.name}</Text>
                 <Text style={styles.accountBank}>{account.bankName}</Text>
               </View>
-              {lastBalance && (
+              {account.balanceHistory.length > 0 && (
                 <Text style={styles.accountBalance}>
-                  {formatCurrency(lastBalance.amount, settings.currencySymbol, locale)}
+                  {formatCurrency(getAccountBalance(account, transactions), settings.currencySymbol, locale)}
                 </Text>
               )}
               {selectedAccountId === account.id && (
@@ -170,6 +172,10 @@ export const AddBalanceScreen: React.FC = () => {
           type="income"
           allowNegative
           accessibilityLabel={t('accounts.newBalance')}
+        />
+        <SharedAmountHint
+          amount={parseAmount(amount)}
+          share={activeAccounts.find((a) => a.id === selectedAccountId)?.ownershipShare}
         />
 
         {/* Note */}

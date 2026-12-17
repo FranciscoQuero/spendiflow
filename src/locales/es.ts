@@ -41,6 +41,10 @@ export default {
 
   // Transactions
   transactions: {
+    ofTotal: 'de %{amount}',
+    totalAmount: 'Importe total',
+    totalAmountValue: '%{amount} (te cuenta el %{percent} %)',
+    netWorthEffect: 'Efecto en tu patrimonio',
     title: 'Transacciones',
     expense: 'Gasto',
     income: 'Ingreso',
@@ -69,6 +73,7 @@ export default {
 
   // Add Transaction
   addTransaction: {
+    transferEffect: 'Efecto en tu patrimonio: %{amount}',
     addExpense: 'Añadir gasto',
     addIncome: 'Añadir ingreso',
     addTransfer: 'Añadir transferencia',
@@ -158,6 +163,7 @@ export default {
 
   // Charts
   charts: {
+    openCategoryHint: 'Abre los movimientos y la evolución de esta categoría',
     title: 'Gráficos',
     week: 'Semana',
     month: 'Mes',
@@ -184,7 +190,19 @@ export default {
   },
 
   // Accounts
+  categoryDetail: {
+    vsPrevious: 'vs. período anterior',
+    monthlyTrend: 'Evolución mensual',
+    monthlyAverage: 'Media de los meses completos: %{amount}',
+    transactions: 'Movimientos (%{count})',
+  },
   accounts: {
+    mySharePercent: 'Tu parte (%{percent} %)',
+    totalAccountBalance: 'Saldo total de la cuenta',
+    lastDeclared: 'Último saldo declarado',
+    declaredOn: 'Saldo declarado el %{date}',
+    movementsSince: 'Movimientos desde entonces',
+    sharedHint: 'Cuenta compartida: a ti te cuentan %{amount} (%{percent} %)',
     title: 'Cuentas y Activos',
     bankAccounts: 'Cuentas bancarias',
     investments: 'Inversiones',
@@ -229,7 +247,6 @@ export default {
     ownershipShare: 'Titularidad',
     ownershipSharePlaceholder: '100',
     available: 'Disponible',
-    myShare: 'Tu parte',
     archived: 'Archivada',
     archivedSection: 'Archivadas',
     archiveAccount: 'Archivar cuenta',

@@ -17,6 +17,11 @@ import { useStore } from '../store/useStore';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
 import { formatCurrency, formatDateLong } from '../utils/formatters';
+import {
+  getMyTransactionAmount,
+  getTransactionShare,
+  getTransferNetWorthEffect,
+} from '../utils/ownership';
 import { t } from '../locales/i18n';
 import { RootStackParamList } from '../navigation/types';
 import { BACK_ICON } from '../utils/platformUI';
@@ -115,6 +120,15 @@ export const TransactionDetailScreen: React.FC = () => {
   const accountName = getAccountName(transaction.accountId);
   const fromAccountName = getAccountName(transaction.accountId) ?? t('transactions.unknownAccount');
   const toAccountName = getAccountName(transaction.toAccountId) ?? t('transactions.unknownAccount');
+  const share = getTransactionShare(transaction, bankAccounts);
+  const transferEffect = isTransfer
+    ? getTransferNetWorthEffect(
+        transaction.amount,
+        transaction.accountId,
+        transaction.toAccountId,
+        bankAccounts
+      )
+    : 0;
   const scopeLabel =
     transaction.scope === 'business'
       ? t('addTransaction.scopeBusiness')
@@ -180,7 +194,7 @@ export const TransactionDetailScreen: React.FC = () => {
             ]}
           >
             {isTransfer ? '' : isExpense ? '-' : '+'}
-            {formatCurrency(transaction.amount, settings.currencySymbol, locale)}
+            {formatCurrency(getMyTransactionAmount(transaction, bankAccounts), settings.currencySymbol, locale)}
           </Text>
         </View>
 
@@ -200,6 +214,20 @@ export const TransactionDetailScreen: React.FC = () => {
                 label={t('transfers.title')}
                 value={t('transactions.fromTo', { from: fromAccountName, to: toAccountName })}
               />
+              {transferEffect !== 0 && (
+                <>
+                  <View style={styles.divider} />
+                  <DetailRow
+                    icon="people-outline"
+                    label={t('transactions.netWorthEffect')}
+                    value={`${transferEffect > 0 ? '+' : ''}${formatCurrency(
+                      transferEffect,
+                      settings.currencySymbol,
+                      locale
+                    )}`}
+                  />
+                </>
+              )}
             </>
           ) : (
             <>
@@ -226,6 +254,19 @@ export const TransactionDetailScreen: React.FC = () => {
                 label={t('addTransaction.account')}
                 value={accountName || t('addTransaction.noAccount')}
               />
+              {share !== 1 && (
+                <>
+                  <View style={styles.divider} />
+                  <DetailRow
+                    icon="people-outline"
+                    label={t('transactions.totalAmount')}
+                    value={t('transactions.totalAmountValue', {
+                      amount: formatCurrency(transaction.amount, settings.currencySymbol, locale),
+                      percent: Math.round(share * 100),
+                    })}
+                  />
+                </>
+              )}
               <View style={styles.divider} />
               <DetailRow
                 icon="briefcase-outline"

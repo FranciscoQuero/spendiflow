@@ -1,5 +1,5 @@
 import { NavigatorScreenParams } from '@react-navigation/native';
-import { TransactionType } from '../types';
+import { ChartPeriod, TransactionScope, TransactionType } from '../types';
 
 export type TabParamList = {
   Home: undefined;
@@ -33,6 +33,13 @@ export type RootStackParamList = {
   MonthClose: undefined;
   PlannedEvents: undefined;
   Budgets: undefined;
+  CategoryDetail: {
+    categoryId: string;
+    period: ChartPeriod;
+    /** Fecha ISO dentro del período mostrado. */
+    anchor: string;
+    scope?: TransactionScope;
+  };
 };
 
 declare global {

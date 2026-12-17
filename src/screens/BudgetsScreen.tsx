@@ -44,7 +44,7 @@ export const BudgetsScreen: React.FC = () => {
   const categoryBudgets = useStore((state) => state.categoryBudgets);
   const addCategoryBudget = useStore((state) => state.addCategoryBudget);
   const deleteCategoryBudget = useStore((state) => state.deleteCategoryBudget);
-  const { transactions, getPeriodSummary } = useTransactions();
+  const { myTransactions, getPeriodSummary } = useTransactions();
   const globalLock = useSubmitLock();
   const amountLock = useSubmitLock();
 
@@ -94,8 +94,8 @@ export const BudgetsScreen: React.FC = () => {
   );
 
   const budgetLines = useMemo(
-    () => computeBudgetLines(categoryBudgets, categories, transactions, month, year, dayOfMonth, daysInMonth),
-    [categoryBudgets, categories, transactions, month, year, dayOfMonth, daysInMonth]
+    () => computeBudgetLines(categoryBudgets, categories, myTransactions, month, year, dayOfMonth, daysInMonth),
+    [categoryBudgets, categories, myTransactions, month, year, dayOfMonth, daysInMonth]
   );
 
   const sortedLines = useMemo(() => {
@@ -104,8 +104,8 @@ export const BudgetsScreen: React.FC = () => {
   }, [budgetLines]);
 
   const unbudgeted = useMemo(
-    () => computeUnbudgetedSpending(categoryBudgets, transactions, month, year),
-    [categoryBudgets, transactions, month, year]
+    () => computeUnbudgetedSpending(categoryBudgets, myTransactions, month, year),
+    [categoryBudgets, myTransactions, month, year]
   );
 
   // Global budget modal

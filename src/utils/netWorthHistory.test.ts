@@ -37,9 +37,9 @@ const REFERENCE = new Date('2026-08-26T12:00:00.000Z');
 
 describe('computeMonthlyNetWorthSeries', () => {
   it('devuelve serie vacía cuando no hay ningún BalanceEntry ni InvestmentValueEntry', () => {
-    expect(computeMonthlyNetWorthSeries([], [], [], 12, REFERENCE)).toEqual([]);
+    expect(computeMonthlyNetWorthSeries([], [], [], [], 12, REFERENCE)).toEqual([]);
     expect(
-      computeMonthlyNetWorthSeries([makeAccount({ balanceHistory: [] })], [], [], 12, REFERENCE)
+      computeMonthlyNetWorthSeries([makeAccount({ balanceHistory: [] })], [], [], [], 12, REFERENCE)
     ).toEqual([]);
   });
 
@@ -53,7 +53,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], [], 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], [], [], 12, REFERENCE);
 
     expect(result).toEqual([
       { year: 2026, month: 6, value: 100 },
@@ -70,7 +70,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], [], 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], [], [], 12, REFERENCE);
 
     expect(result).toEqual([{ year: 2026, month: 8, value: 500 }]);
   });
@@ -88,7 +88,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], [], 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], [], [], 12, REFERENCE);
 
     expect(result).toEqual([{ year: 2026, month: 8, value: 100 }]);
   });
@@ -106,7 +106,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, investments, [], 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, investments, [], [], 12, REFERENCE);
 
     expect(result).toEqual([
       { year: 2026, month: 6, value: 500 },
@@ -130,7 +130,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], debts, 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], debts, [], 12, REFERENCE);
 
     expect(result).toEqual([
       { year: 2026, month: 6, value: 400 }, // 1000 - (900 - 300 pagado)
@@ -151,7 +151,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], debts, 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], debts, [], 12, REFERENCE);
 
     // 1000 (cuenta) + (500 - 200 cobrado) = 1300
     expect(result).toEqual([{ year: 2026, month: 8, value: 1300 }]);
@@ -162,7 +162,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       makeAccount({ balanceHistory: [{ id: 'b1', amount: 100, date: '2024-01-15' }] }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], [], 12, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], [], [], 12, REFERENCE);
 
     expect(result).toHaveLength(12);
     expect(result[0]).toEqual({ year: 2025, month: 9, value: 100 });
@@ -174,7 +174,7 @@ describe('computeMonthlyNetWorthSeries', () => {
       makeAccount({ balanceHistory: [{ id: 'b1', amount: 50, date: '2026-01-01' }] }),
     ];
 
-    const result = computeMonthlyNetWorthSeries(accounts, [], [], 3, REFERENCE);
+    const result = computeMonthlyNetWorthSeries(accounts, [], [], [], 3, REFERENCE);
 
     expect(result).toHaveLength(3);
     expect(result.map((p) => `${p.year}-${p.month}`)).toEqual(['2026-6', '2026-7', '2026-8']);

@@ -315,7 +315,7 @@ export const InvestmentDetailScreen: React.FC = () => {
             [...investment.contributions].reverse().map((contribution, index) => (
               <View key={contribution.id}>
                 <View style={styles.historyRow}>
-                  <View>
+                  <View style={styles.historyInfo}>
                     <Text style={styles.historyDate}>
                       {formatDate(contribution.date, locale)}
                     </Text>
@@ -338,7 +338,7 @@ export const InvestmentDetailScreen: React.FC = () => {
         </Card>
 
         {/* Value History */}
-        <Text style={styles.sectionTitle}>{t('accounts.valueHistory')}</Text>
+        <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>{t('accounts.valueHistory')}</Text>
         <Card>
           {sortedValueHistory.length > 0 ? (
             sortedValueHistory.map((entry, index) => {
@@ -612,11 +612,18 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     color: theme.text,
     marginBottom: 12,
   },
+  sectionTitleSpaced: {
+    marginTop: 24,
+  },
   historyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 12,
+  },
+  historyInfo: {
+    flex: 1,
+    marginRight: 12,
   },
   historyDate: {
     fontSize: 15,

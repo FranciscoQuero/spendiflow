@@ -630,6 +630,12 @@ export const useStore = create<StoreState>()(
       deleteBankAccount: (id) =>
         set((state) => ({
           bankAccounts: state.bankAccounts.filter((a) => a.id !== id),
+          // Los movimientos se conservan: se guarda la titularidad para que los
+          // de una cuenta compartida no pasen a contar al 100 %.
+          transactions: state.transactions.map((t) => {
+            const share = state.bankAccounts.find((a) => a.id === id)?.ownershipShare ?? 1;
+            return t.accountId === id && share !== 1 ? { ...t, ownershipShare: share } : t;
+          }),
           // Las huchas viven dentro de la cuenta: sin ella serían inaccesibles.
           provisions: state.provisions.filter((p) => p.accountId !== id),
           // Una transferencia recurrente sin una de sus cuentas ya no tiene

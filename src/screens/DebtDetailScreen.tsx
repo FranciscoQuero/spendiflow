@@ -335,7 +335,7 @@ export const DebtDetailScreen: React.FC = () => {
             [...debt.payments].reverse().map((payment, index) => (
               <View key={payment.id}>
                 <View style={styles.historyRow}>
-                  <View>
+                  <View style={styles.historyInfo}>
                     <Text style={styles.historyDate}>
                       {formatDate(payment.date, locale)}
                     </Text>
@@ -366,7 +366,7 @@ export const DebtDetailScreen: React.FC = () => {
 
         {debt.note && (
           <>
-            <Text style={styles.sectionTitle}>{t('debts.notes')}</Text>
+            <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>{t('debts.notes')}</Text>
             <Card>
               <Text style={styles.noteText}>{debt.note}</Text>
             </Card>
@@ -648,11 +648,18 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     color: theme.text,
     marginBottom: 12,
   },
+  sectionTitleSpaced: {
+    marginTop: 24,
+  },
   historyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 12,
+  },
+  historyInfo: {
+    flex: 1,
+    marginRight: 12,
   },
   historyDate: {
     fontSize: 15,

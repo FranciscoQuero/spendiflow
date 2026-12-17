@@ -17,7 +17,8 @@ import {
   getAccountBalanceDiffs,
   hasBalanceEntryInMonth,
 } from '../utils/monthClose';
-import { computeImpliedBalance, computeDiscrepancy } from '../utils/reconciliation';
+import { SharedAmountHint } from '../components/SharedAmountHint';
+import { computeImpliedBalance, computeDiscrepancy, getLastDeclaredEntry } from '../utils/reconciliation';
 import { useTheme } from '../theme/useTheme';
 import { Theme } from '../theme/colors';
 import {
@@ -94,7 +95,7 @@ export const MonthCloseScreen: React.FC = () => {
     Object.fromEntries(
       activeAccounts.map((a) => [
         a.id,
-        formatAmountForInput(getAccountBalance(a), settings.language),
+        formatAmountForInput(getAccountBalance(a, transactions), settings.language),
       ])
     )
   );
@@ -108,7 +109,7 @@ export const MonthCloseScreen: React.FC = () => {
     )
   );
   const [initialAccountBalances] = useState<Record<string, number>>(() =>
-    Object.fromEntries(activeAccounts.map((a) => [a.id, roundMoney(getAccountBalance(a))]))
+    Object.fromEntries(activeAccounts.map((a) => [a.id, roundMoney(getAccountBalance(a, transactions))]))
   );
   const [initialInvestmentValues] = useState<Record<string, number | undefined>>(() =>
     Object.fromEntries(
@@ -207,8 +208,9 @@ export const MonthCloseScreen: React.FC = () => {
       const parsed = parseCloseInput(accountInputs[account.id]);
       // Campo vacío: no se toca la cuenta (no se declara un saldo de 0).
       if (parsed === null) return;
-      const original = initialAccountBalances[account.id] ?? 0;
-      const changed = roundMoney(parsed) !== original;
+      // Se compara con lo último declarado (no con el saldo calculado): confirmar
+      // el saldo tras registrar movimientos también lo deja declarado.
+      const changed = roundMoney(parsed) !== getLastDeclaredEntry(account)?.amount;
       const declaredThisMonth = hasBalanceEntryInMonth(account, month, year);
       if (changed || !declaredThisMonth) {
         addBalanceEntry(account.id, { amount: parsed, date: today });
@@ -230,8 +232,8 @@ export const MonthCloseScreen: React.FC = () => {
 
   // ---- Summary phase derived data (computed from post-save store state) ----
   const netWorth = useMemo(
-    () => getNetWorth(bankAccounts, investments, debts),
-    [bankAccounts, investments, debts]
+    () => getNetWorth(bankAccounts, investments, debts, transactions),
+    [bankAccounts, investments, debts, transactions]
   );
   const previousNetWorth = useMemo(
     () => computePreviousNetWorth(bankAccounts, investments, debts),
@@ -250,7 +252,7 @@ export const MonthCloseScreen: React.FC = () => {
     [getPeriodSummary]
   );
 
-  const accountDiffs = useMemo(() => getAccountBalanceDiffs(bankAccounts), [bankAccounts]);
+  const accountDiffs = useMemo(() => getAccountBalanceDiffs(bankAccounts, transactions), [bankAccounts, transactions]);
 
   const renderAccountRow = (account: (typeof activeAccounts)[number]) => {
     const inputValue = accountInputs[account.id] ?? '';
@@ -259,9 +261,7 @@ export const MonthCloseScreen: React.FC = () => {
     const validInput = parsedInput !== null && Number.isFinite(parsedInput);
     const isModified = validInput && roundMoney(parsedInput) !== original;
     const isNegative = inputValue.startsWith('-');
-    const lastEntry = [...account.balanceHistory].sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-    )[0];
+    const lastEntry = getLastDeclaredEntry(account);
 
     const implied = computeImpliedBalance(account, transactions, lastEntry?.date, getDateISO());
     const discrepancy = validInput ? computeDiscrepancy(parsedInput, implied) : null;
@@ -313,6 +313,7 @@ export const MonthCloseScreen: React.FC = () => {
             />
           </View>
         </View>
+        <SharedAmountHint compact amount={parsedInput ?? NaN} share={account.ownershipShare} />
         {showDiscrepancy && discrepancy !== null && (
           <View style={styles.reconciliationRow}>
             <Text style={styles.reconciliationText}>
@@ -573,27 +574,31 @@ export const MonthCloseScreen: React.FC = () => {
               {accountDiffs.map((diff, index) => {
                 const account = bankAccounts.find((a) => a.id === diff.accountId);
                 if (!account) return null;
+                // El desglose suma el patrimonio: solo la parte del usuario.
+                const share = account.ownershipShare;
+                const myDiff = diff.diff === undefined ? undefined : diff.diff * share;
                 return (
                   <View key={diff.accountId}>
                     <View style={styles.breakdownRow}>
                       <Text style={styles.breakdownName} numberOfLines={1}>
                         {account.name}
+                        {share < 1 ? ` · ${Math.round(share * 100)} %` : ''}
                       </Text>
                       <Text style={styles.breakdownBalance}>
-                        {formatCurrency(diff.current, settings.currencySymbol, locale)}
+                        {formatCurrency(diff.current * share, settings.currencySymbol, locale)}
                       </Text>
                       <Text
                         style={[
                           styles.breakdownDiff,
-                          diff.diff === undefined
+                          myDiff === undefined
                             ? styles.breakdownDiffNeutral
-                            : { color: diff.diff >= 0 ? theme.income : theme.expense },
+                            : { color: myDiff >= 0 ? theme.income : theme.expense },
                         ]}
                       >
-                        {diff.diff === undefined
+                        {myDiff === undefined
                           ? t('monthClose.noPreviousDiff')
-                          : `${diff.diff >= 0 ? '+' : ''}${formatCurrency(
-                              diff.diff,
+                          : `${myDiff >= 0 ? '+' : ''}${formatCurrency(
+                              myDiff,
                               settings.currencySymbol,
                               locale
                             )}`}
@@ -715,7 +720,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     borderColor: theme.border,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    minWidth: 130,
+    width: 190, // cabe un importe de seis cifras con decimales junto al botón de signo
   },
   inlineCurrency: {
     fontSize: 15,

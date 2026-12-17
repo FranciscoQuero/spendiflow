@@ -57,7 +57,7 @@ export const HomeScreen: React.FC = () => {
   const plannedEvents = useStore((state) => state.plannedEvents);
   const categories = useStore((state) => state.categories);
   const categoryBudgets = useStore((state) => state.categoryBudgets);
-  const { getPeriodSummary, getRecentTransactions, transactions } = useTransactions();
+  const { getPeriodSummary, getRecentTransactions, transactions, myTransactions } = useTransactions();
   const { bankAccounts, investments, debts, getDueRecurrences, getNetWorth } = useAccounts();
 
   const summary = getPeriodSummary('month');
@@ -75,8 +75,8 @@ export const HomeScreen: React.FC = () => {
     () =>
       bankAccounts
         .filter((a) => !a.archived)
-        .reduce((sum, a) => sum + getMyShareBalance(a), 0),
-    [bankAccounts]
+        .reduce((sum, a) => sum + getMyShareBalance(a, transactions), 0),
+    [bankAccounts, transactions]
   );
   const investmentsTotal = useMemo(
     () => investments.reduce((sum, i) => sum + getInvestmentValue(i), 0),
@@ -119,7 +119,7 @@ export const HomeScreen: React.FC = () => {
         ? computeBudgetLines(
             categoryBudgets,
             categories,
-            transactions,
+            myTransactions,
             currentMonth,
             currentYear,
             dayOfMonth,
@@ -130,7 +130,7 @@ export const HomeScreen: React.FC = () => {
       hasCategoryBudgets,
       categoryBudgets,
       categories,
-      transactions,
+      myTransactions,
       currentMonth,
       currentYear,
       dayOfMonth,

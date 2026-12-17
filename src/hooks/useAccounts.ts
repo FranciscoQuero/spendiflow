@@ -1,16 +1,26 @@
 import { useStore } from '../store/useStore';
-import { BankAccount, Provision, Investment, Debt, RecurringRule } from '../types';
+import {
+  BankAccount,
+  Provision,
+  Investment,
+  Debt,
+  RecurringRule,
+  Transaction,
+} from '../types';
+import { getBalanceAsOf } from '../utils/reconciliation';
 
 // ---- Pure, testable selector functions ----
 
-/** Último saldo declarado por fecha (no por posición en el array). */
-export const getAccountBalance = (account: BankAccount): number => {
-  if (account.balanceHistory.length === 0) return 0;
-  const sorted = [...account.balanceHistory].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  );
-  return sorted[sorted.length - 1].amount;
+/** Final del día de hoy: los movimientos con fecha futura aún no afectan al saldo. */
+const endOfToday = (): Date => {
+  const d = new Date();
+  d.setHours(23, 59, 59, 999);
+  return d;
 };
+
+/** Saldo total actual de la cuenta: último declarado más los movimientos posteriores. */
+export const getAccountBalance = (account: BankAccount, transactions: Transaction[]): number =>
+  getBalanceAsOf(account, transactions, endOfToday());
 
 export const getProvisionBalance = (provision: Provision): number =>
   provision.entries.reduce((sum, entry) => sum + entry.amount, 0);
@@ -26,16 +36,25 @@ export const getAccountProvisionedTotal = (
 /** Lo que de verdad se puede gastar/mover: saldo menos suelo menos provisionado. */
 export const getAvailableBalance = (
   account: BankAccount,
-  provisions: Provision[]
+  provisions: Provision[],
+  transactions: Transaction[]
 ): number => {
-  const balance = getAccountBalance(account);
+  const balance = getAccountBalance(account, transactions);
   const floor = account.floor ?? 0;
   const provisioned = getAccountProvisionedTotal(account.id, provisions);
   return balance - floor - provisioned;
 };
 
-export const getMyShareBalance = (account: BankAccount): number =>
-  getAccountBalance(account) * account.ownershipShare;
+/** Parte del usuario en el saldo: en una cuenta al 50 %, la mitad. */
+export const getMyShareBalance = (account: BankAccount, transactions: Transaction[]): number =>
+  getAccountBalance(account, transactions) * account.ownershipShare;
+
+/** Parte del usuario en lo disponible (el suelo y las huchas son de la cuenta entera). */
+export const getMyAvailableBalance = (
+  account: BankAccount,
+  provisions: Provision[],
+  transactions: Transaction[]
+): number => getAvailableBalance(account, provisions, transactions) * account.ownershipShare;
 
 /** Valor de una inversión: la entrada más reciente por fecha, o `currentValue` como fallback si no hay histórico. */
 export const getInvestmentValue = (investment: Investment): number => {
@@ -76,11 +95,12 @@ const outstandingDebt = (debt: Debt): number =>
 export const getNetWorth = (
   accounts: BankAccount[],
   investments: Investment[],
-  debts: Debt[]
+  debts: Debt[],
+  transactions: Transaction[]
 ): number => {
   const accountsTotal = accounts
     .filter((a) => !a.archived)
-    .reduce((sum, a) => sum + getMyShareBalance(a), 0);
+    .reduce((sum, a) => sum + getMyShareBalance(a, transactions), 0);
 
   const investmentsTotal = investments.reduce((sum, i) => sum + getInvestmentValue(i), 0);
 
@@ -115,6 +135,7 @@ export const useAccounts = () => {
   const investments = useStore((state) => state.investments);
   const debts = useStore((state) => state.debts);
   const recurringRules = useStore((state) => state.recurringRules);
+  const transactions = useStore((state) => state.transactions);
 
   return {
     bankAccounts,
@@ -122,13 +143,10 @@ export const useAccounts = () => {
     investments,
     debts,
     recurringRules,
-    getAccountBalance,
     getProvisionBalance,
     getAccountProvisionedTotal: (accountId: string) =>
       getAccountProvisionedTotal(accountId, provisions),
-    getAvailableBalance: (account: BankAccount) => getAvailableBalance(account, provisions),
-    getMyShareBalance,
-    getNetWorth: () => getNetWorth(bankAccounts, investments, debts),
+    getNetWorth: () => getNetWorth(bankAccounts, investments, debts, transactions),
     getDueRecurrences: (asOfDate: string = new Date().toISOString()) =>
       getDueRecurrences(recurringRules, asOfDate),
   };

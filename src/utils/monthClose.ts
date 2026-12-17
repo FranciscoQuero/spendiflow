@@ -1,4 +1,4 @@
-import { BankAccount, Investment, Debt, BalanceEntry } from '../types';
+import { BankAccount, Investment, Debt, BalanceEntry, Transaction } from '../types';
 import { getAccountBalance, getPreviousInvestmentValue } from '../hooks/useAccounts';
 
 // ---- Pure, testable helpers for the Month Close flow ----
@@ -52,11 +52,14 @@ export interface AccountBalanceDiff {
 }
 
 /** Empareja el saldo nuevo de cada cuenta activa con su saldo anterior. */
-export const getAccountBalanceDiffs = (accounts: BankAccount[]): AccountBalanceDiff[] =>
+export const getAccountBalanceDiffs = (
+  accounts: BankAccount[],
+  transactions: Transaction[]
+): AccountBalanceDiff[] =>
   accounts
     .filter((a) => !a.archived)
     .map((a) => {
-      const current = getAccountBalance(a);
+      const current = getAccountBalance(a, transactions);
       const previous = getPreviousAccountBalance(a);
       return {
         accountId: a.id,

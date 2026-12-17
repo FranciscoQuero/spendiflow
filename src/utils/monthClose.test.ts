@@ -208,7 +208,7 @@ describe('getAccountBalanceDiffs', () => {
       }),
       makeAccount({ id: 'archived', archived: true }),
     ];
-    const diffs = getAccountBalanceDiffs(accounts);
+    const diffs = getAccountBalanceDiffs(accounts, []);
     expect(diffs).toHaveLength(1);
     expect(diffs[0]).toEqual({ accountId: 'a1', current: 150, previous: 100, diff: 50 });
   });

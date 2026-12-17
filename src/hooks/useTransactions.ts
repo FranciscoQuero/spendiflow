@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import {
   Transaction,
@@ -9,6 +10,7 @@ import {
 } from '../types';
 import { getPeriodRange } from '../utils/periods';
 import { toLocalDateKey } from '../utils/formatters';
+import { toMyTransactions } from '../utils/ownership';
 
 /**
  * Calcula el resumen de un período a partir de una lista de transacciones ya
@@ -61,7 +63,8 @@ export const computePeriodSummary = (
 
 /**
  * Agrupa una lista de transacciones ya filtrada por día (YYYY-MM-DD) y tipo,
- * sumando los importes. Las transferencias quedan excluidas de forma natural
+ * sumando los importes. Los ajustes de conciliación no cuentan (igual que en
+ * `computePeriodSummary`) y las transferencias quedan excluidas de forma natural
  * por el filtro de `type` ('expense' | 'income'). Función pura, exportada
  * para poder testearla sin pasar por el store.
  */
@@ -69,7 +72,7 @@ export const computeDailyTotals = (
   transactions: Transaction[],
   type: 'expense' | 'income' = 'expense'
 ): { date: string; total: number }[] => {
-  const filtered = transactions.filter((t) => t.type === type);
+  const filtered = transactions.filter((t) => t.type === type && !t.isAdjustment);
 
   const dailyTotals = filtered.reduce((acc, t) => {
     // Día local del usuario (no UTC): un gasto a las 00:30 cuenta para ese día.
@@ -86,12 +89,20 @@ export const computeDailyTotals = (
 export const useTransactions = () => {
   const transactions = useStore((state) => state.transactions);
   const categories = useStore((state) => state.categories);
+  const bankAccounts = useStore((state) => state.bankAccounts);
+
+  // Resúmenes, gráficas y presupuestos usan solo la parte del usuario en las
+  // cuentas compartidas; `transactions` conserva los importes reales.
+  const myTransactions = useMemo(
+    () => toMyTransactions(transactions, bankAccounts),
+    [transactions, bankAccounts]
+  );
 
   /**
    * Transacciones del período de la granularidad dada que CONTIENE `refDate`
    * (semana lunes-domingo; mes, trimestre y año naturales — ver
    * `getPeriodRange` en `utils/periods.ts`). Sin `refDate`, usa el período
-   * actual (hoy).
+   * actual (hoy). Los importes son la parte del usuario.
    */
   const getTransactionsByPeriod = (
     period: ChartPeriod,
@@ -100,7 +111,7 @@ export const useTransactions = () => {
   ): Transaction[] => {
     const { start, end } = getPeriodRange(period, refDate);
 
-    return transactions.filter((t) => {
+    return myTransactions.filter((t) => {
       const transactionDate = new Date(t.date);
       const inRange = transactionDate >= start && transactionDate <= end;
       return inRange && (scope === undefined || t.scope === scope);
@@ -122,12 +133,6 @@ export const useTransactions = () => {
       .slice(0, limit);
   };
 
-  const getTransactionsByMonth = (month: number, year: number): Transaction[] => {
-    return transactions.filter(
-      (t) => t.month === month && t.year === year
-    );
-  };
-
   const getDailyTotals = (
     period: ChartPeriod,
     type: 'expense' | 'income' = 'expense',
@@ -140,10 +145,10 @@ export const useTransactions = () => {
 
   return {
     transactions,
+    myTransactions,
     getTransactionsByPeriod,
     getPeriodSummary,
     getRecentTransactions,
-    getTransactionsByMonth,
     getDailyTotals,
   };
 };

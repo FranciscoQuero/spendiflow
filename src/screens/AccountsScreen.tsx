@@ -17,7 +17,7 @@ import { EmptyState } from '../components/EmptyState';
 import { useStore } from '../store/useStore';
 import {
   getAccountBalance,
-  getAvailableBalance,
+  getMyAvailableBalance,
   getMyShareBalance,
   getProvisionBalance,
 } from '../hooks/useAccounts';
@@ -64,6 +64,7 @@ export const AccountsScreen: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
   const bankAccounts = useStore((state) => state.bankAccounts);
   const provisions = useStore((state) => state.provisions);
+  const transactions = useStore((state) => state.transactions);
   const investments = useStore((state) => state.investments);
   const debts = useStore((state) => state.debts);
   const settings = useStore((state) => state.settings);
@@ -82,8 +83,8 @@ export const AccountsScreen: React.FC = () => {
   );
 
   const totalBankBalance = useMemo(() => {
-    return activeAccounts.reduce((sum, account) => sum + getMyShareBalance(account), 0);
-  }, [activeAccounts]);
+    return activeAccounts.reduce((sum, account) => sum + getMyShareBalance(account, transactions), 0);
+  }, [activeAccounts, transactions]);
 
   // Valor actual agregado de la cartera; si una inversión concreta no tiene
   // valor registrado, cae en lo aportado (ver getInvestmentDisplayValue).
@@ -115,9 +116,10 @@ export const AccountsScreen: React.FC = () => {
     provisions.filter((p) => p.accountId === accountId && !p.archived);
 
   const renderBankAccount = (account: BankAccount) => {
-    const balance = getAccountBalance(account);
-    const available = getAvailableBalance(account, provisions);
-    const myShare = getMyShareBalance(account);
+    const balance = getAccountBalance(account, transactions);
+    const available = getMyAvailableBalance(account, provisions, transactions);
+    const myShare = getMyShareBalance(account, transactions);
+    const isShared = account.ownershipShare < 1;
     const accountProvisions = provisionsByAccount(account.id);
     const lastEntry = [...account.balanceHistory].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
@@ -140,23 +142,27 @@ export const AccountsScreen: React.FC = () => {
           <Badge label={roleLabel(account.role)} color={theme.primary} />
         </View>
         <View style={styles.itemFooter}>
-          <Text style={styles.balanceLabel}>{t('accounts.balance')}</Text>
+          <Text style={styles.balanceLabel}>
+            {isShared
+              ? t('accounts.mySharePercent', { percent: Math.round(account.ownershipShare * 100) })
+              : t('accounts.balance')}
+          </Text>
           <Text style={styles.balanceValue}>
-            {formatCurrency(balance, settings.currencySymbol, locale)}
+            {formatCurrency(myShare, settings.currencySymbol, locale)}
           </Text>
           {hasFloorOrProvisions && (
             <Text style={styles.secondaryText}>
               {t('accounts.available')}: {formatCurrency(available, settings.currencySymbol, locale)}
             </Text>
           )}
-          {account.ownershipShare < 1 && (
+          {isShared && (
             <Text style={styles.secondaryText}>
-              {t('accounts.myShare')}: {formatCurrency(myShare, settings.currencySymbol, locale)}
+              {t('accounts.totalAccountBalance')}: {formatCurrency(balance, settings.currencySymbol, locale)}
             </Text>
           )}
           {lastEntry && (
             <Text style={styles.lastUpdate}>
-              {t('accounts.lastUpdate')}: {formatDate(lastEntry.date, locale)}
+              {t('accounts.lastDeclared')}: {formatDate(lastEntry.date, locale)}
             </Text>
           )}
         </View>
